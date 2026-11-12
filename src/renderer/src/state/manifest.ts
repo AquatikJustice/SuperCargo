@@ -41,6 +41,8 @@ export interface PickupItem {
   counted: boolean
   /** pickup stop's node key */
   pickupKey?: string
+  /** route node it loads from */
+  node?: string
   /** checked off as collected here */
   picked?: boolean
 }
@@ -66,6 +68,8 @@ export interface Stop {
   start?: boolean
   /** node key, for reordering */
   nodeKey?: string
+  /** route step indices folded into this card */
+  steps?: number[]
   /** already collected; kept on the board so restarts don't erase history */
   done?: boolean
 }
@@ -321,7 +325,8 @@ export function deriveRouteStops(
 
   const out: Stop[] = []
   let deliveryNo = 0
-  for (const step of route.steps) {
+  for (let si = 0; si < route.steps.length; si++) {
+    const step = route.steps[si]
     const items: StopItem[] = []
     const dropSeen = new Set<string>()
     for (const r of step.dropRefs) {
@@ -366,6 +371,7 @@ export function deriveRouteStops(
         pickupIndex: puIndex,
         counted: puIndex < 0 || pickupAmounts(f.o)[puIndex] !== null,
         pickupKey: pickupVisitKey(step.nodeKey, step.trip),
+        node: step.nodeKey,
         picked: (f.o.pickedUpAt ?? []).includes(pickupVisitKey(step.nodeKey, step.trip))
       })
     }
@@ -387,6 +393,7 @@ export function deriveRouteStops(
       prev.totContracts = new Set(prev.items.map((i) => i.contractId)).size
       // keep the real node key so the merged card stays draggable
       if (prev.nodeKey === 'depot' && step.nodeKey !== 'depot') prev.nodeKey = step.nodeKey
+      prev.steps?.push(si)
       continue
     }
     const pickupOnly = items.length === 0
@@ -396,6 +403,7 @@ export function deriveRouteStops(
       destination: step.label,
       idx: out.length,
       nodeKey: step.nodeKey,
+      steps: [si],
       n: pickupOnly ? '↑' : String(deliveryNo).padStart(2, '0'),
       code: step.code || split.code,
       name: split.name || step.label,

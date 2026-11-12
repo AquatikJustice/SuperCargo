@@ -324,6 +324,10 @@ export interface ManifestDoc {
   deferred?: string[]
   /** objectiveIds grabbed early at a node's first visit */
   grabbed?: string[]
+  /** merged pickups, objectiveId@nodeKey to visit index */
+  pins?: Record<string, number>
+  /** the route was auto before the first merge */
+  pinsAuto?: boolean
   /** parked Stor-All crates, keyed by ship */
   storAlls?: Record<string, StorAllCrate[]>
   /** frozen loading walk, so restart resumes the exact plan (route would've dropped pickups for cargo now aboard) */

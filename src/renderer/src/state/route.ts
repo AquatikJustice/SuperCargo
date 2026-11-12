@@ -76,7 +76,7 @@ export interface RouteStep {
 export interface RoutePlan {
   steps: RouteStep[]
   destOrder: string[]
-  /** stops in visit order, reorderable */
+  /** one node key per step, return visits repeat; reorderable */
   stopKeys: string[]
   totalDistance: number
   feasible: boolean
@@ -452,7 +452,8 @@ export function computeRoutePlan(
   startKey?: string,
   fixtures?: ReadonlyMap<string, Placement>,
   grabbed?: ReadonlySet<string>,
-  offGrid?: ReadonlyMap<string, string>
+  offGrid?: ReadonlyMap<string, string>,
+  pins?: ReadonlyMap<string, number>
 ): RoutePlan | null {
   locations = withCityCoords(locations)
   const model = buildRouteModel(contracts, locations, startLocation, capacity, bays, fixtures, offGrid)
@@ -498,7 +499,7 @@ export function computeRoutePlan(
     }
     for (const key of manualOrder) {
       const idx = byKey.get(key)
-      if (idx !== undefined && !used.has(idx)) {
+      if (idx !== undefined) {
         seq.push(idx)
         used.add(idx)
       }
@@ -506,6 +507,16 @@ export function computeRoutePlan(
     for (let i = 0; i < model.nodes.length; i++) if (!used.has(i)) seq.push(i)
     fixedOrder = seq
   }
+
+  const pinnedJobs =
+    pins?.size && fixedOrder
+      ? new Map(
+          model.jobInfo.flatMap((j, i) => {
+            const v = pins.get(`${j.objectiveId}@${model.nodes[j.pickupNode].key}`)
+            return v === undefined || aboardJobs?.has(i) ? [] : [[i, v] as [number, number]]
+          })
+        )
+      : undefined
 
   const result = planRoute({
     n: model.nodes.length,
@@ -519,6 +530,7 @@ export function computeRoutePlan(
     deferred: deferredJobs,
     aboard: aboardJobs,
     grabbed: grabbedJobs,
+    pinned: pinnedJobs,
     fixtures
   })
 
@@ -590,16 +602,8 @@ export function computeRoutePlan(
     for (const s of node.destStrings) if (!destOrder.includes(s)) destOrder.push(s)
   }
 
-  // distinct stops, the drag sequence
-  const stopKeys: string[] = []
-  const keySeen = new Set<string>()
-  for (const stop of result.stops) {
-    const key = model.nodes[stop.node].key
-    if (!keySeen.has(key)) {
-      keySeen.add(key)
-      stopKeys.push(key)
-    }
-  }
+  // one key per stop, the drag sequence
+  const stopKeys = result.stops.map((s) => model.nodes[s.node].key)
 
   const trips = result.stops.length ? Math.max(...result.stops.map((s) => s.trip)) + 1 : 0
   const first = steps[0]
@@ -643,6 +647,56 @@ export function computeRoutePlan(
     trip1Scu,
     matchedObjectives
   }
+}
+
+/** stop order for a re-sequenced plan; -1 is a new `extra` visit */
+export function reseat(
+  plan: RoutePlan,
+  prev: string[],
+  pins: Record<string, number>,
+  seq: number[],
+  extra = ''
+): { stopOrder: string[]; pins: Record<string, number> } {
+  // walked stops stay up front for step-backs
+  const live = new Set([...plan.stopKeys, extra])
+  const behind = prev.filter((k, i) => !live.has(k) && prev.indexOf(k) === i)
+  const stopOrder = [...behind, ...seq.map((i) => (i < 0 ? extra : plan.stopKeys[i]))]
+  const off = behind.length
+  const out: Record<string, number> = {}
+  for (const key of Object.keys(pins)) {
+    const at = key.lastIndexOf('@')
+    const id = key.slice(0, at)
+    const node = key.slice(at + 1)
+    const s = plan.steps.findIndex((st) => st.nodeKey === node && st.loadRefs.some((r) => r.objectiveId === id))
+    const pos = s < 0 ? -1 : seq.indexOf(s)
+    // picked up or gone
+    if (pos < 0) continue
+    out[key] = stopOrder.slice(0, off + pos).filter((k) => k === node).length
+  }
+  return { stopOrder, pins: out }
+}
+
+/** order + pins loading these pickups on step `at`'s visit */
+export function mergeOrder(
+  plan: RoutePlan,
+  prev: string[],
+  pins: Record<string, number>,
+  nodeKey: string,
+  at: number,
+  objectiveIds: string[]
+): { stopOrder: string[]; pins: Record<string, number> } | null {
+  if (at < 0 || at >= plan.steps.length || !objectiveIds.length) return null
+  const seq = plan.stopKeys.map((_, i) => i)
+  // card lacks this node: add a visit after it
+  let target = at
+  if (plan.steps[at].nodeKey !== nodeKey) {
+    seq.splice(at + 1, 0, -1)
+    target = -1
+  }
+  const next = reseat(plan, prev, pins, seq, nodeKey)
+  const visit = seq.slice(0, seq.indexOf(target)).filter((i) => i < 0 || plan.stopKeys[i] === nodeKey).length
+  for (const id of objectiveIds) next.pins[`${id}@${nodeKey}`] = visit
+  return next
 }
 
 // unmatched returns Infinity, shows full
