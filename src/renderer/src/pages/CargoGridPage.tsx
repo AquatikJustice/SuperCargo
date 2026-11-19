@@ -2489,6 +2489,7 @@ export default function CargoGridPage(): React.ReactElement {
         )}
         <Canvas
           key={activeShip}
+          frameloop="demand"
           shadows
           camera={{ position: initialView?.pos ?? [camDist, camDist * 0.8, camDist], fov: 45 }}
           onPointerMissed={(e) => {
