@@ -393,6 +393,8 @@ function canInsert(bay: BayCtx, aboard: Slot[], t: Slot, aside = true): boolean 
   )
 }
 
+const NO_KEY: number[] = new Array(8).fill(Infinity)
+
 const beats = (a: number[], b: number[]): boolean => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]
   return false
@@ -448,30 +450,47 @@ function findSpot(
   deep?: boolean
 ): { slot: Slot; key: number[] } | null {
   let best: Slot | null = null
-  let bestKey: number[] = new Array(8).fill(Infinity)
+  let bestKey = NO_KEY
   if (bay.grid.maxSize && probe.box.size > bay.grid.maxSize) return null
   const aboardAtLoad = rivals.filter((r) => r.load < probe.load && r.drop > probe.load)
+  // only footprint rivals clash or support
+  const t: Slot = { ...probe, bay: bay.idx, c: 0, d: 0, y: 0, cw: cwf, dl: dlf, h: hf }
+  const foot: Slot[] = []
+  const tops: number[] = [0]
   for (let c = 0; c + cwf <= bay.cw; c++) {
     for (let d = 0; d + dlf <= bay.dl; d++) {
-      const t: Slot = { ...probe, bay: bay.idx, c, d, y: 0, cw: cwf, dl: dlf, h: hf }
-      const tops = new Set<number>([0])
-      for (const r of rivals)
-        if (spans(c, c + cwf, r.c, r.c + r.cw) && spans(d, d + dlf, r.d, r.d + r.dl)) tops.add(r.y + r.h)
-      for (const y of [...tops].sort((a, b) => a - b)) {
+      t.c = c
+      t.d = d
+      let nf = 0
+      let nt = 1
+      for (const r of rivals) {
+        if (!spans(c, c + cwf, r.c, r.c + r.cw) || !spans(d, d + dlf, r.d, r.d + r.dl)) continue
+        foot[nf++] = r
+        const top = r.y + r.h
+        let i = 0
+        while (i < nt && tops[i] < top) i++
+        if (i < nt && tops[i] === top) continue
+        for (let j = nt; j > i; j--) tops[j] = tops[j - 1]
+        tops[i] = top
+        nt++
+      }
+      for (let k = 0; k < nt; k++) {
+        const y = tops[k]
         if (y + hf > bay.h) break
         t.y = y
-        if (rivals.some((r) => cellsClash(t, r))) continue
+        let clash = false
+        for (let i = 0; i < nf && !clash; i++) clash = spans(y, y + hf, foot[i].y, foot[i].y + foot[i].h)
+        if (clash) continue
         if (y > 0) {
           // only rests on its own stop's boxes (or anchors) for the whole window, never a smaller one
           let held = true
           for (let dc = 0; dc < cwf && held; dc++)
             for (let dd = 0; dd < dlf && held; dd++) {
-              const under = rivals.find(
-                (r) =>
-                  r.y + r.h === y &&
-                  c + dc >= r.c && c + dc < r.c + r.cw &&
-                  d + dd >= r.d && d + dd < r.d + r.dl
-              )
+              let under: Slot | undefined
+              for (let i = 0; i < nf && !under; i++) {
+                const r = foot[i]
+                if (r.y + r.h === y && c + dc >= r.c && c + dc < r.c + r.cw && d + dd >= r.d && d + dd < r.d + r.dl) under = r
+              }
               if (
                 !under ||
                 !(
@@ -559,19 +578,27 @@ function seatBoxes(
   deep?: boolean
 ): Slot[] | null {
   const placed: Slot[] = []
+  const rivalsOf = rivalsByBay(cfg, slots, load, drop)
   for (const box of [...unit].sort(unitOrder)) {
     const probe: Slot = { box, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0, load, drop, stop: box.stopIdx, anchor: false }
     // best spot across every bay, not first-fit; a spilled box prefers gluing to its own stack next door
     let got: { slot: Slot; key: number[] } | null = null
     for (const bay of cfg) {
-      const rivals = slots.concat(placed).filter((s) => s.bay === bay.idx && windowsOverlap(s, probe))
-      const s = bestFace(bay, rivals, probe, gap, {}, deep)
+      const s = bestFace(bay, rivalsOf.get(bay.idx)!, probe, gap, {}, deep)
       if (s && (!got || beats(s.key, got.key))) got = s
     }
     if (!got) return null
     placed.push(got.slot)
+    if (windowsOverlap(got.slot, probe)) rivalsOf.get(got.slot.bay)?.push(got.slot)
   }
   return placed
+}
+
+// one load window per unit
+function rivalsByBay(bays: BayCtx[], slots: Slot[], load: number, drop: number): Map<number, Slot[]> {
+  const out = new Map<number, Slot[]>(bays.map((b) => [b.idx, []]))
+  for (const s of slots) if (s.load < drop && load < s.drop) out.get(s.bay)?.push(s)
+  return out
 }
 
 // whole unit, one bay set, no concessions; seat once to pick the bay, rebuild with the wall scanner
@@ -591,16 +618,18 @@ function seatUnit(
   const byBay = new Map<number, PackBox[]>()
   for (const s of first) (byBay.get(s.bay) ?? byBay.set(s.bay, []).get(s.bay)!).push(s.box)
   const placed: Slot[] = []
+  const rivalsOf = rivalsByBay(cfg, slots, load, drop)
   for (const [bayIdx, subset] of byBay) {
     const bay = cfg.find((b) => b.idx === bayIdx)!
     let d0 = Math.min(...first.filter((s) => s.bay === bayIdx).map((s) => s.d))
     for (const s of slots) if (s.bay === bayIdx && !s.anchor && s.stop === unit[0].stopIdx) d0 = Math.min(d0, s.d)
+    const rivals = rivalsOf.get(bayIdx)!
     for (const box of [...subset].sort(unitOrder)) {
       const probe: Slot = { box, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0, load, drop, stop: box.stopIdx, anchor: false }
-      const rivals = slots.concat(placed).filter((s) => s.bay === bayIdx && windowsOverlap(s, probe))
       const got = scanSpot(bay, rivals, probe, gap, d0, deep)
       if (!got) return first
       placed.push(got)
+      if (windowsOverlap(got, probe)) rivals.push(got)
     }
   }
   return placed
@@ -709,6 +738,7 @@ function seatConceding(
     const has = (b: BayCtx): boolean => slots.some((s) => s.bay === b.idx && s.stop === stop)
     return list.filter(has).concat(list.filter((b) => !has(b)))
   }
+  const rivalsOf = rivalsByBay(bays, slots, load, drop)
   for (const box of [...unit].sort(unitOrder)) {
     const probe: Slot = { box, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0, load, drop, stop: box.stopIdx, anchor: false }
     let got: Slot | null = null
@@ -716,7 +746,7 @@ function seatConceding(
     const attempt = (bayList: BayCtx[], rungList: typeof rungs): boolean => {
       for (const rung of rungList)
         for (const bay of bayList) {
-          const rivals = slots.concat(placed).filter((s) => s.bay === bay.idx && windowsOverlap(s, probe))
+          const rivals = rivalsOf.get(bay.idx)!
           // scanner finds a spot whenever one exists; deep stays off relaxed rungs, it traded placements for the anchor
           const s =
             shaping && !rung.kind && !rung.relax.aside
@@ -726,6 +756,7 @@ function seatConceding(
             got = s
             kind = rung.kind
             if (!open.includes(bay)) open.push(bay)
+            if (windowsOverlap(s, probe)) rivals.push(s)
             return true
           }
         }
@@ -854,22 +885,24 @@ export function holdOracle(grids: CargoGrid[], fixtures?: ReadonlyMap<string, Pl
     for (const job of jobs) {
       const mine: Slot[] = []
       const sizes = [...job.boxes].sort((a, b) => b - a)
+      const drop = FUT + rankOf(job.dest)
+      const rivalsOf = rivalsByBay(bays, work, seq, drop)
       for (let k = 0; k < sizes.length; k++) {
         const box: PackBox = { id: `o${job.id}#${k}`, size: sizes[k], color: '', dest: '', stopIdx: job.dest }
         const probe: Slot = {
           box, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0,
-          load: seq, drop: FUT + rankOf(job.dest), stop: job.dest, anchor: false
+          load: seq, drop, stop: job.dest, anchor: false
         }
         let got: Slot | null = null
         outer: for (const rung of rungs)
           for (const bay of bays) {
-            const rivals = work.filter((s) => s.bay === bay.idx && windowsOverlap(s, probe))
-            got = bestFace(bay, rivals, probe, rung.gap, rung.relax)?.slot ?? null
+            got = bestFace(bay, rivalsOf.get(bay.idx)!, probe, rung.gap, rung.relax)?.slot ?? null
             if (got) break outer
           }
         if (!got) return null
         work.push(got)
         mine.push(got)
+        if (windowsOverlap(got, probe)) rivalsOf.get(got.bay)?.push(got)
       }
       placed.push(mine)
     }
