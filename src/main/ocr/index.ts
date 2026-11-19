@@ -10,8 +10,20 @@ import { OnnxEngine } from './onnxEngine'
 import { stashPending, commitSample, readPending, sampleCount, type SampleLabel } from './samples'
 
 let activeEngine: OcrEngine | null = null
+let idle: ReturnType<typeof setTimeout> | undefined
+
+// a warm worker holds ~90 MB and restarts in ~150 ms
+const IDLE_MS = 5 * 60_000
+
+function release(): void {
+  const engine = activeEngine
+  activeEngine = null
+  void engine?.dispose()
+}
 
 function engineFor(id: string): OcrEngine {
+  clearTimeout(idle)
+  idle = setTimeout(release, IDLE_MS)
   if (activeEngine && activeEngine.id === id) return activeEngine
   if (activeEngine) void activeEngine.dispose()
   activeEngine = id === 'onnx' ? new OnnxEngine() : new TesseractEngine()
