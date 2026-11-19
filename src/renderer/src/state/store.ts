@@ -46,7 +46,9 @@ import { resolveLogLocation } from '@shared/logLocation'
 import { commodityName } from '@shared/commodity'
 import { gridCapacity, gridsFor, loadableGrids, setGridFaces, type CargoGrid } from '@shared/cargoGrids'
 import { activeContracts, destinationsInOrder, toHistoryEntry } from './manifest'
-import { computeRoutePlan, type RoutePlan } from './route'
+import type { RoutePlan } from './route'
+import type { RouteArgs } from './routeWorker'
+import RouteWorker from './routeWorker?worker&inline'
 import { reconcileLayout } from './layout'
 import type { LoadingStep } from './loading'
 import type { PackBox } from '@shared/packer'
@@ -621,8 +623,31 @@ export const useStore = create<StoreState>((set, get, api) => {
     pickups: new Set(c.objectives.flatMap((o) => (o.pickups?.length ? o.pickups : [c.pickup]))).size,
     deliveries: new Set(c.objectives.map((o) => o.destination)).size
   })
+  // ~1s solves stay off the ui thread
+  let routeWorker: Worker | null = null
+  let routeSeq = 0
+  const solveRoute = (id: number, args: RouteArgs): Promise<RoutePlan | null> => {
+    const worker = (routeWorker ??= new RouteWorker())
+    return new Promise((resolve, reject) => {
+      const onMessage = (e: MessageEvent<{ id: number; plan?: RoutePlan | null; error?: string }>): void => {
+        if (e.data.id !== id) return
+        worker.removeEventListener('message', onMessage)
+        if (e.data.error !== undefined) reject(new Error(e.data.error))
+        else resolve(e.data.plan ?? null)
+      }
+      worker.addEventListener('message', onMessage)
+      worker.postMessage({ id, args })
+    })
+  }
+  const routeInputs = (s: StoreState): unknown[] => [
+    s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(),
+    s.startLocation, s.currentLocation, s.isRouteAuto, s.stopOrder, s.deferredObjectives,
+    s.grabbedObjectives, s.looseBoxes, s.looseAt, s.storAlls
+  ]
   const doReroute = async (seed?: string[]): Promise<void> => {
-    const { contracts, locations, settings, startLocation, currentLocation, isRouteAuto, stopOrder, deferredObjectives, grabbedObjectives, looseBoxes, looseAt, storAlls } = get()
+    const id = ++routeSeq
+    const asked = get()
+    const { contracts, locations, settings, startLocation, currentLocation, isRouteAuto, stopOrder, deferredObjectives, grabbedObjectives, looseBoxes, looseAt, storAlls } = asked
     const installed = settings.installedModules[settings.activeShip] ?? []
     const capacity = gridCapacity(settings.activeShip, installed)
     const bays = loadableGrids(settings.activeShip, installed)
@@ -634,7 +659,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       for (const o of c.objectives)
         if ((o.pickedUpAt?.length ?? 0) > 0 && !o.delivered && o.turnedInScu === undefined) aboard.add(o.id)
     // seed (restore) pins order; else manual keeps, auto re-solves
-    const plan = computeRoutePlan(
+    const plan = await solveRoute(id, [
       active,
       locations,
       capacity,
@@ -647,7 +672,12 @@ export const useStore = create<StoreState>((set, get, api) => {
       crates?.length ? fixtureMap(crates) : undefined,
       grabbedObjectives.length ? new Set(grabbedObjectives) : undefined,
       looseBoxes.length ? new Map(looseBoxes.map((k) => [k, looseAt[k] ?? ''])) : undefined
-    )
+    ])
+    // a newer or queued solve wins
+    if (id !== routeSeq || rerouteTimer) return
+    // inputs moved mid-solve; a stale order would clobber them
+    const was = routeInputs(asked)
+    if (routeInputs(get()).some((v, i) => v !== was[i])) return doReroute(seed === undefined ? undefined : get().stopOrder)
     set({ route: plan })
     if (notifyAdd && !isCompactWindow) {
       const c = contracts.find((x) => x.id === notifyAdd!.id)
