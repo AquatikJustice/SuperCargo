@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react'
 import type { BoxAllocation } from '@shared/types'
 import { useStore } from '../state/store'
 import { C, F, GLOW, fmt, fmtDistance } from '../theme'
-import { deriveStopsWithPickups, deriveRouteStops, deriveContracts, deriveTotals, activeContracts, offGridByObjective, type Stop, type StopItem, type PickupItem, type OffGridTally } from '../state/manifest'
+import { deriveStopsWithPickups, deriveRouteStops, deriveContracts, deriveTotals, activeContracts, offGridByObjective, normLoc, type Stop, type StopItem, type PickupItem, type OffGridTally } from '../state/manifest'
+import type { MergeProbe } from '../state/merge'
 import { aboardAt, buildLoadingSteps, filterDeferredSteps, loadProfile } from '../state/loading'
 import { gridCapacity } from '@shared/cargoGrids'
 import PageHeader, { PAGE_PADDING } from '../components/PageHeader'
@@ -11,6 +12,7 @@ import LoadBar from '../components/LoadBar'
 import Typeahead from '../components/Typeahead'
 import TurnInModal from '../components/TurnInModal'
 import BoxEditModal from '../components/BoxEditModal'
+import MergeModal, { MergeIcon } from '../components/MergeModal'
 
 const ITEM_GRID = '118px 1fr minmax(160px, 1fr) 70px 104px'
 
@@ -362,9 +364,55 @@ function ByDestination({
   onEditBoxes?: (contractId: string, objectiveId: string) => void
 }): React.ReactElement {
   const canEdit = useCanEdit()
+  const route = useStore((s) => s.route)
+  const visitPins = useStore((s) => s.visitPins)
   const reorderStops = useStore((s) => s.reorderStops)
+  const mergePickups = useStore((s) => s.mergePickups)
+  const probeMerge = useStore((s) => s.probeMerge)
+  const splitPickups = useStore((s) => s.splitPickups)
+  const notify = useStore((s) => s.notify)
   const [dragIdx, setDragIdx] = useState<number | null>(null)
-  const [overIdx, setOverIdx] = useState<number | null>(null)
+  const [over, setOver] = useState<{ idx: number; merge: boolean } | null>(null)
+  const [ask, setAsk] = useState<{ plan: MergePlan; initial: string[] } | null>(null)
+
+  const station = (s: Stop): string => normLoc(s.destination)
+  const loose = (s: Stop): PickupItem[] => (s.pickups ?? []).filter((p) => !p.picked && p.node)
+  const mergeOf = (src: Stop, dst: Stop): MergePlan | null => {
+    if (!route || src === dst || src.done || dst.done || !dst.steps?.length || station(src) !== station(dst)) return null
+    const node = loose(src)[0]?.node
+    if (!node) return null
+    const lines = loose(src).filter((p) => p.node === node)
+    const at = dst.steps.find((i) => route.steps[i]?.nodeKey === node) ?? dst.steps[dst.steps.length - 1]
+    const later = dst.idx > src.idx
+    // target keeps its own lines, else they swap
+    const anchors = loose(dst).filter((p) => p.node === node).map((p) => p.objectiveId)
+    return { node, at, lines, anchors, later, name: dst.destination || dst.name }
+  }
+  const canMerge = stops.some((a) => stops.some((b) => mergeOf(a, b)))
+  const dragged = dragIdx !== null ? stops[dragIdx] : undefined
+
+  const probe = (m: MergePlan, ids: string[]): MergeProbe | null => probeMerge(m.node, m.at, [...ids, ...m.anchors])
+  const commitMerge = (m: MergePlan, ids: string[]): void => {
+    mergePickups(m.node, m.at, [...ids, ...m.anchors])
+    notify(`Merged ${ids.length} ${ids.length === 1 ? 'pickup' : 'pickups'} into your ${m.later ? 'later' : 'earlier'} visit to ${m.name}.`)
+  }
+  const startMerge = (m: MergePlan): void => {
+    const ids = m.lines.map((l) => l.objectiveId)
+    const full = probe(m, ids)
+    // only a clean merge skips the ask
+    if (!full || (mergeFits(full) && full.stops[1] <= full.stops[0] && full.trips[1] <= full.trips[0])) return commitMerge(m, ids)
+    // preselect what seats, in card order
+    const fits: string[] = []
+    for (const id of ids) {
+      const r = probe(m, [...fits, id])
+      if (r && mergeFits(r)) fits.push(id)
+    }
+    setAsk({ plan: m, initial: fits })
+  }
+  const endDrag = (): void => {
+    setDragIdx(null)
+    setOver(null)
+  }
 
   return (
     <div>
@@ -372,19 +420,26 @@ function ByDestination({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, color: C.faint }}>
           <DotsIcon />
           <span style={{ fontFamily: F.display, fontSize: 11, letterSpacing: '0.18em' }}>
-            DRAG STOPS TO REORDER DELIVERY
+            {canMerge ? 'DRAG STOPS TO REORDER, OR ONTO ANOTHER VISIT TO THE SAME STATION TO MERGE PICKUPS' : 'DRAG STOPS TO REORDER DELIVERY'}
           </span>
         </div>
       )}
 
       {stops.map((stop) => {
-        const movable = canEdit && !stop.start && !stop.done
+        const movable = canEdit && !stop.done && !!stop.steps?.length
+        const reorderable = movable && !stop.start
+        // start stays put, its pickups can still move
+        const draggable = reorderable || (movable && stops.some((o) => mergeOf(stop, o)))
+        const merge = dragged ? mergeOf(dragged, stop) : null
+        const reorder = !!dragged && reorderable && !!dragged.steps?.length && !dragged.start && station(dragged) !== station(stop)
+        const isOver = over?.idx === stop.idx && dragIdx !== stop.idx
+        const pinnedKeys = (stop.pickups ?? []).filter((p) => p.node && !p.picked && `${p.objectiveId}@${p.node}` in visitPins).map((p) => `${p.objectiveId}@${p.node}`)
         return (
         <div
           key={`${stop.idx}-${stop.pickupOnly ? 'p' : 'd'}-${stop.destination}`}
-          draggable={movable}
+          draggable={draggable}
           onDragStart={(e) => {
-            if (!movable) return
+            if (!draggable) return
             setDragIdx(stop.idx)
             try {
               e.dataTransfer.effectAllowed = 'move'
@@ -393,31 +448,56 @@ function ByDestination({
             }
           }}
           onDragOver={(e) => {
-            if (!movable) return
+            if (!merge && !reorder) return
             e.preventDefault()
-            if (overIdx !== stop.idx) setOverIdx(stop.idx)
+            if (over?.idx !== stop.idx || over.merge !== !!merge) setOver({ idx: stop.idx, merge: !!merge })
           }}
-          onDragLeave={() => setOverIdx((v) => (v === stop.idx ? null : v))}
+          onDragLeave={() => setOver((v) => (v?.idx === stop.idx ? null : v))}
           onDrop={(e) => {
-            if (!movable) return
+            if (!dragged || (!merge && !reorder)) return
             e.preventDefault()
-            const fromKey = dragIdx !== null ? stops[dragIdx]?.nodeKey : undefined
-            if (fromKey && stop.nodeKey && fromKey !== stop.nodeKey) reorderStops(fromKey, stop.nodeKey)
-            setDragIdx(null)
-            setOverIdx(null)
+            if (merge) startMerge(merge)
+            else reorderStops(dragged.steps ?? [], stop.steps ?? [])
+            endDrag()
           }}
-          onDragEnd={() => {
-            setDragIdx(null)
-            setOverIdx(null)
-          }}
+          onDragEnd={endDrag}
           style={{
+            position: 'relative',
             marginBottom: 16,
             opacity: stop.done ? 0.6 : dragIdx === stop.idx ? 0.45 : 1,
-            outline: overIdx === stop.idx && dragIdx !== stop.idx ? `1px solid ${C.accBorder}` : 'none',
+            outline: isOver ? (over?.merge ? `2px dashed ${C.green}` : `1px solid ${C.accBorder}`) : 'none',
             outlineOffset: 6
           }}
         >
-          <StopHeader stop={stop} offCount={stop.items.reduce((n, it) => n + (offGrid.get(it.objectiveId)?.count ?? 0), 0)} />
+          {isOver && over?.merge && (
+            <div
+              style={{
+                position: 'absolute',
+                top: -17,
+                right: 12,
+                zIndex: 2,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '3px 10px',
+                background: '#0a0d10',
+                border: `1px solid ${C.green}`,
+                color: C.green,
+                fontFamily: F.display,
+                fontSize: 12,
+                fontWeight: 600,
+                letterSpacing: '0.14em',
+                pointerEvents: 'none'
+              }}
+            >
+              <MergeIcon size={14} /> MERGE PICKUPS HERE
+            </div>
+          )}
+          <StopHeader
+            stop={stop}
+            offCount={stop.items.reduce((n, it) => n + (offGrid.get(it.objectiveId)?.count ?? 0), 0)}
+            onSplit={canEdit && pinnedKeys.length ? () => splitPickups(pinnedKeys) : undefined}
+          />
           {!stop.pickupOnly && stop.items.map((item) => {
             // dim until picked up, lit while aboard, then color tracks turn-in fullness
             const tiColor =
@@ -503,16 +583,57 @@ function ByDestination({
             )
           })}
           {stop.pickups && stop.pickups.length > 0 && (
-            <PickupSection items={stop.pickups} showBoxMath={showBoxMath} label={!stop.pickupOnly} onEditBoxes={onEditBoxes} />
+            <PickupSection
+              items={stop.pickups}
+              showBoxMath={showBoxMath}
+              label={!stop.pickupOnly}
+              onEditBoxes={onEditBoxes}
+            />
           )}
         </div>
         )
       })}
+      {ask && (
+        <MergeModal
+          station={ask.plan.name}
+          later={ask.plan.later}
+          lines={ask.plan.lines.map((l) => ({ objectiveId: l.objectiveId, commodity: l.commodity, ref: l.ref, scu: l.scu, boxCount: l.boxCount, boxStr: l.boxStr, destination: l.destination }))}
+          initial={ask.initial}
+          probe={(ids) => probe(ask.plan, ids)}
+          onMerge={(ids) => {
+            commitMerge(ask.plan, ids)
+            setAsk(null)
+          }}
+          onClose={() => setAsk(null)}
+        />
+      )}
     </div>
   )
 }
 
-function PickupSection({ items, showBoxMath, label, onEditBoxes }: { items: PickupItem[]; showBoxMath: boolean; label: boolean; onEditBoxes?: (contractId: string, objectiveId: string) => void }): React.ReactElement {
+const mergeFits = (r: MergeProbe): boolean => !r.homeless.length && (r.feasible[1] || !r.feasible[0])
+
+interface MergePlan {
+  node: string
+  /** route step the lines join */
+  at: number
+  lines: PickupItem[]
+  anchors: string[]
+  later: boolean
+  name: string
+}
+
+function PickupSection({
+  items,
+  showBoxMath,
+  label,
+  onEditBoxes
+}: {
+  items: PickupItem[]
+  showBoxMath: boolean
+  label: boolean
+  onEditBoxes?: (contractId: string, objectiveId: string) => void
+}): React.ReactElement {
   const setPickedUp = useStore((s) => s.setPickedUp)
   const canEdit = useCanEdit()
   return (
@@ -600,7 +721,7 @@ function ScuCount({ item }: { item: PickupItem }): React.ReactElement {
   )
 }
 
-function StopHeader({ stop, offCount = 0 }: { stop: Stop; offCount?: number }): React.ReactElement {
+function StopHeader({ stop, offCount = 0, onSplit }: { stop: Stop; offCount?: number; onSplit?: () => void }): React.ReactElement {
   const canEdit = useCanEdit()
   const locations = useStore((s) => s.locations)
   const loc = useMemo(() => locations.find((l) => l.name === stop.destination), [locations, stop.destination])
@@ -655,6 +776,16 @@ function StopHeader({ stop, offCount = 0 }: { stop: Stop; offCount?: number }): 
         >
           PICKED UP
         </span>
+      )}
+      {onSplit && (
+        <Btn
+          onClick={onSplit}
+          title="Undo the merge; the route picks where these load again"
+          style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${C.green}`, background: 'transparent', color: C.green, fontFamily: F.display, fontSize: 11, fontWeight: 600, letterSpacing: '0.14em', padding: '4px 10px', cursor: 'pointer' }}
+          hoverStyle={{ background: 'rgba(95,208,137,0.10)', textShadow: GLOW }}
+        >
+          <MergeIcon size={13} /> SPLIT BACK
+        </Btn>
       )}
       {offCount > 0 && <OffGridBadge variant="rollup" count={offCount} />}
       <ElevatorBadge external={external} />

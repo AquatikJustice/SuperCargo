@@ -33,7 +33,7 @@ import type {
   ShipMarkup
 } from '@shared/types'
 import { fixtureMap } from '@shared/hold'
-import { boxBreakdown, calculateBoxes } from '@shared/box'
+import { boxBreakdown, boxList, calculateBoxes } from '@shared/box'
 import { contractRef, contractParty } from '@shared/contract'
 import { applyMarkerBackfill } from '@shared/markerResolve'
 import { newRunId } from '@shared/run'
@@ -44,12 +44,13 @@ import { withModules } from '@shared/shipModules'
 import { isSystemDestination } from '@shared/contract'
 import { resolveLogLocation } from '@shared/logLocation'
 import { commodityName } from '@shared/commodity'
-import { gridCapacity, gridsFor, loadableGrids, setGridFaces, type CargoGrid } from '@shared/cargoGrids'
+import { gridCapacity, gridsFor, loadableGrids, offGridFor, setGridFaces, type CargoGrid } from '@shared/cargoGrids'
 import { activeContracts, destinationsInOrder, toHistoryEntry } from './manifest'
-import type { RoutePlan } from './route'
+import { computeRoutePlan, mergeOrder, reseat, type RoutePlan } from './route'
 import type { RouteArgs } from './routeWorker'
 import RouteWorker from './routeWorker?worker&inline'
 import { reconcileLayout } from './layout'
+import { holdFit, type HoldFit, type MergeProbe } from './merge'
 import type { LoadingStep } from './loading'
 import type { PackBox } from '@shared/packer'
 
@@ -240,6 +241,10 @@ interface StoreState {
   deferredObjectives: string[]
   /** objectiveIds grabbed early at a node's first visit to skip the return */
   grabbedObjectives: string[]
+  /** merged pickups, objectiveId@nodeKey to the visit they load at */
+  visitPins: Record<string, number>
+  /** route was auto before the first merge */
+  autoBeforeMerge: boolean
   /** parked Stor-All crates, keyed by ship */
   storAlls: Record<string, StorAllCrate[]>
   /** missionIds dismissed by the user, kept so scan-session won't re-import them */
@@ -344,6 +349,7 @@ interface StoreState {
   setSharerLeft: (id: string, v: boolean) => void
   resetRoute: () => void
   dismissNotice: () => void
+  notify: (text: string) => void
   setObjectiveScu: (contractId: string, objectiveId: string, scuAmount: number) => void
   /** override the box breakdown the game actually gave you; sums to the new scu */
   setObjectiveBoxes: (contractId: string, objectiveId: string, boxes: BoxAllocation[]) => void
@@ -366,7 +372,13 @@ interface StoreState {
     refs: Array<{ contractId: string; objectiveId: string }>,
     delivered: boolean
   ) => void
-  reorderStops: (fromKey: string, toKey: string) => void
+  /** route step indices; moves the whole card */
+  reorderStops: (from: number[], to: number[]) => void
+  /** pin pickups to step `at`'s visit of nodeKey */
+  mergePickups: (nodeKey: string, at: number, objectiveIds: string[]) => void
+  /** what a merge would do to the grid and the route */
+  probeMerge: (nodeKey: string, at: number, objectiveIds: string[]) => MergeProbe | null
+  splitPickups: (keys: string[]) => void
   setStartLocation: (loc: string) => void
   setBoxLoose: (key: string, loose: boolean, at?: string) => void
   setLooseSpot: (key: string, placement: ManualPlacement) => void
@@ -486,7 +498,7 @@ function planSig(doc: ManifestDoc): string {
     s.lines.map((l) => [l.objectiveId, l.scu, l.breakdown])
   ])
   const boxes = (doc.loadingBoxes ?? []).map((b) => [b.id, b.size])
-  return JSON.stringify([doc.order, doc.stopOrder, objectives, steps, boxes, doc.loose, doc.looseSpots, doc.deferred, doc.grabbed, doc.storAlls])
+  return JSON.stringify([doc.order, doc.stopOrder, objectives, steps, boxes, doc.loose, doc.looseSpots, doc.deferred, doc.grabbed, doc.pins, doc.storAlls])
 }
 
 // only a sideways shift is a hand move
@@ -576,6 +588,9 @@ export const useStore = create<StoreState>((set, get, api) => {
       looseAt: doc.looseAt ?? {},
       deferredObjectives: doc.deferred ?? [],
       grabbedObjectives: doc.grabbed ?? [],
+      visitPins: doc.pins ?? {},
+
+      autoBeforeMerge: doc.pinsAuto ?? false,
       storAlls: doc.storAlls ?? {},
       dismissedMissions: doc.dismissed ?? [],
       loadedPins: doc.loadedPins ?? {},
@@ -586,8 +601,8 @@ export const useStore = create<StoreState>((set, get, api) => {
   }
 
   const manifestDoc = (): ManifestDoc => {
-    const { runId, contracts, order, stopOrder, layout, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, looseBoxes, looseSpots, looseAt, deferredObjectives, grabbedObjectives, dismissedMissions, storAlls } = get()
-    return { runId, contracts, order, stopOrder, layout: layout ?? undefined, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, loose: looseBoxes, looseSpots, looseAt, deferred: deferredObjectives, grabbed: grabbedObjectives, dismissed: dismissedMissions, storAlls }
+    const { runId, contracts, order, stopOrder, layout, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, looseBoxes, looseSpots, looseAt, deferredObjectives, grabbedObjectives, visitPins, autoBeforeMerge, dismissedMissions, storAlls } = get()
+    return { runId, contracts, order, stopOrder, layout: layout ?? undefined, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, loose: looseBoxes, looseSpots, looseAt, deferred: deferredObjectives, grabbed: grabbedObjectives, pins: visitPins, pinsAuto: autoBeforeMerge, dismissed: dismissedMissions, storAlls }
   }
 
   const holdGrids = (): CargoGrid[] => {
@@ -623,6 +638,54 @@ export const useStore = create<StoreState>((set, get, api) => {
     pickups: new Set(c.objectives.flatMap((o) => (o.pickups?.length ? o.pickups : [c.pickup]))).size,
     deliveries: new Set(c.objectives.map((o) => o.destination)).size
   })
+  // aboard cargo: plan its delivery, never re-pickup
+  const aboardNow = (active: HaulingContract[]): Set<string> => {
+    const aboard = new Set<string>()
+    for (const c of active)
+      for (const o of c.objectives)
+        if ((o.pickedUpAt?.length ?? 0) > 0 && !o.delivered && o.turnedInScu === undefined) aboard.add(o.id)
+    return aboard
+  }
+  const routeArgs = (s: StoreState, stops: string[] | undefined, pins: Record<string, number>): RouteArgs => {
+    const { contracts, locations, settings, startLocation, currentLocation, deferredObjectives, grabbedObjectives, looseBoxes, looseAt, storAlls } = s
+    const installed = settings.installedModules[settings.activeShip] ?? []
+    const crates = storAlls[settings.activeShip]
+    const active = contracts.filter((c) => !c.pendingOcr)
+    const aboard = aboardNow(active)
+    return [
+      active,
+      locations,
+      gridCapacity(settings.activeShip, installed),
+      startLocation,
+      loadableGrids(settings.activeShip, installed),
+      stops,
+      deferredObjectives,
+      aboard.size ? aboard : undefined,
+      currentLocation || undefined,
+      crates?.length ? fixtureMap(crates) : undefined,
+      grabbedObjectives.length ? new Set(grabbedObjectives) : undefined,
+      looseBoxes.length ? new Map(looseBoxes.map((k) => [k, looseAt[k] ?? ''])) : undefined,
+      Object.keys(pins).length ? new Map(Object.entries(pins)) : undefined
+    ]
+  }
+  // merge modal reads probes synchronously
+  const solve = (stops: string[] | undefined, pins: Record<string, number>): RoutePlan | null =>
+    computeRoutePlan(...routeArgs(get(), stops, pins))
+  const fitOf = (plan: RoutePlan): HoldFit => {
+    const { contracts, order, settings, looseBoxes, storAlls } = get()
+    const crates = storAlls[settings.activeShip]
+    return holdFit(contracts, plan, order, holdGrids(), {
+      loose: looseBoxes,
+      fixtures: crates?.length ? fixtureMap(crates) : undefined,
+      gap: settings.spaceDeliveryPiles ? 1 : 0,
+      aboard: aboardNow(contracts.filter((c) => !c.pendingOcr))
+    })
+  }
+  let baseFit: { route: RoutePlan; fit: HoldFit } | null = null
+  const mergeEdit = (nodeKey: string, at: number, objectiveIds: string[]): ReturnType<typeof mergeOrder> => {
+    const { route, stopOrder, visitPins } = get()
+    return route ? mergeOrder(route, stopOrder, visitPins, nodeKey, at, objectiveIds) : null
+  }
   // ~1s solves stay off the ui thread
   let routeWorker: Worker | null = null
   let routeSeq = 0
@@ -641,38 +704,15 @@ export const useStore = create<StoreState>((set, get, api) => {
   }
   const routeInputs = (s: StoreState): unknown[] => [
     s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(),
-    s.startLocation, s.currentLocation, s.isRouteAuto, s.stopOrder, s.deferredObjectives,
+    s.startLocation, s.currentLocation, s.isRouteAuto, s.stopOrder, s.visitPins, s.deferredObjectives,
     s.grabbedObjectives, s.looseBoxes, s.looseAt, s.storAlls
   ]
   const doReroute = async (seed?: string[]): Promise<void> => {
     const id = ++routeSeq
     const asked = get()
-    const { contracts, locations, settings, startLocation, currentLocation, isRouteAuto, stopOrder, deferredObjectives, grabbedObjectives, looseBoxes, looseAt, storAlls } = asked
-    const installed = settings.installedModules[settings.activeShip] ?? []
-    const capacity = gridCapacity(settings.activeShip, installed)
-    const bays = loadableGrids(settings.activeShip, installed)
-    const crates = storAlls[settings.activeShip]
-    const active = contracts.filter((c) => !c.pendingOcr)
-    // aboard cargo: plan its delivery, never re-pickup
-    const aboard = new Set<string>()
-    for (const c of active)
-      for (const o of c.objectives)
-        if ((o.pickedUpAt?.length ?? 0) > 0 && !o.delivered && o.turnedInScu === undefined) aboard.add(o.id)
+    const { contracts, isRouteAuto, stopOrder, visitPins } = asked
     // seed (restore) pins order; else manual keeps, auto re-solves
-    const plan = await solveRoute(id, [
-      active,
-      locations,
-      capacity,
-      startLocation,
-      bays,
-      seed !== undefined ? seed : isRouteAuto ? undefined : stopOrder,
-      deferredObjectives,
-      aboard.size ? aboard : undefined,
-      currentLocation || undefined,
-      crates?.length ? fixtureMap(crates) : undefined,
-      grabbedObjectives.length ? new Set(grabbedObjectives) : undefined,
-      looseBoxes.length ? new Map(looseBoxes.map((k) => [k, looseAt[k] ?? ''])) : undefined
-    ])
+    const plan = await solveRoute(id, routeArgs(asked, seed !== undefined ? seed : isRouteAuto ? undefined : stopOrder, visitPins))
     // a newer or queued solve wins
     if (id !== routeSeq || rerouteTimer) return
     // inputs moved mid-solve; a stale order would clobber them
@@ -698,12 +738,10 @@ export const useStore = create<StoreState>((set, get, api) => {
     const patch: Partial<StoreState> = {}
     const order = nextOrder(cur.contracts, plan.destOrder)
     if (order.length !== cur.order.length || order.some((d, i) => d !== cur.order[i])) patch.order = order
-    // auto adopts the suggested order
-    if (
-      isRouteAuto &&
-      (plan.stopKeys.length !== cur.stopOrder.length || plan.stopKeys.some((k, i) => k !== cur.stopOrder[i]))
-    )
-      patch.stopOrder = plan.stopKeys
+    // auto adopts distinct stops, the walker places return visits
+    const keys = [...new Set(plan.stopKeys)]
+    if (isRouteAuto && (keys.length !== cur.stopOrder.length || keys.some((k, i) => k !== cur.stopOrder[i])))
+      patch.stopOrder = keys
     if (Object.keys(patch).length) {
       set(patch)
       persist()
@@ -924,6 +962,9 @@ export const useStore = create<StoreState>((set, get, api) => {
     looseAt: {},
     deferredObjectives: [],
     grabbedObjectives: [],
+    visitPins: {},
+
+    autoBeforeMerge: false,
     storAlls: {},
     dismissedMissions: [],
     scanQueue: [],
@@ -1033,6 +1074,9 @@ export const useStore = create<StoreState>((set, get, api) => {
         looseAt: manifest.looseAt ?? {},
         deferredObjectives: manifest.deferred ?? [],
         grabbedObjectives: manifest.grabbed ?? [],
+        visitPins: manifest.pins ?? {},
+
+        autoBeforeMerge: manifest.pinsAuto ?? false,
         storAlls: manifest.storAlls ?? {},
         dismissedMissions: manifest.dismissed ?? [],
         loadedPins: manifest.loadedPins ?? {},
@@ -1220,6 +1264,9 @@ export const useStore = create<StoreState>((set, get, api) => {
           looseAt: doc.looseAt ?? {},
           deferredObjectives: doc.deferred ?? [],
           grabbedObjectives: doc.grabbed ?? [],
+          visitPins: doc.pins ?? {},
+
+          autoBeforeMerge: doc.pinsAuto ?? false,
           storAlls: doc.storAlls ?? {},
           loadedPins: doc.loadedPins ?? {},
           loadingSteps: doc.loadingSteps ?? null,
@@ -1373,7 +1420,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         // ship/module swap changes hold capacity; leaving loadingActive on re-froze the old route before reroute landed
         set({
           loadingSteps: null, loadingBoxes: null, loadingIdx: 0, loadingActive: false,
-          loadedPins: {}, deferredObjectives: [], grabbedObjectives: [],
+          loadedPins: {}, deferredObjectives: [], grabbedObjectives: [], visitPins: {}, autoBeforeMerge: false,
           looseBoxes: [], looseSpots: {}, looseAt: {}, isRouteAuto: true
         })
         persist()
@@ -1575,7 +1622,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     },
 
     resetRouteToAuto: () => {
-      set({ isRouteAuto: true })
+      set({ isRouteAuto: true, visitPins: {}, autoBeforeMerge: false })
       scheduleReroute()
     },
 
@@ -1607,6 +1654,9 @@ export const useStore = create<StoreState>((set, get, api) => {
         looseAt: {},
         deferredObjectives: [],
         grabbedObjectives: [],
+        visitPins: {},
+
+        autoBeforeMerge: false,
         loadingActive: false,
         loadingIdx: 0
       })
@@ -1704,6 +1754,8 @@ export const useStore = create<StoreState>((set, get, api) => {
       persist()
     },
 
+    notify: (text) => set({ notice: text }),
+
     dismissNotice: () => {
       if (get().notice !== null) set({ notice: null })
     },
@@ -1752,6 +1804,9 @@ export const useStore = create<StoreState>((set, get, api) => {
         looseAt: {},
         deferredObjectives: [],
         grabbedObjectives: [],
+        visitPins: {},
+
+        autoBeforeMerge: false,
         isRouteAuto: true,
         currentLocation: ''
       })
@@ -1936,23 +1991,79 @@ export const useStore = create<StoreState>((set, get, api) => {
       scheduleReroute()
     },
 
-    reorderStops: (fromKey, toKey) => {
-      const stopOrder = [...get().stopOrder]
-      const from = stopOrder.indexOf(fromKey)
-      const to = stopOrder.indexOf(toKey)
-      if (from < 0 || to < 0 || from === to) return
-      const [moved] = stopOrder.splice(from, 1)
-      stopOrder.splice(to, 0, moved)
-      // manual order wins for now
-      set({ stopOrder, isRouteAuto: false })
+    reorderStops: (from, to) => {
+      const { route, visitPins } = get()
+      if (!route || !from.length || !to.length || from.some((i) => to.includes(i))) return
+      const moved = new Set(from)
+      const rest = route.stopKeys.map((_, i) => i).filter((i) => !moved.has(i))
+      // down lands after the target, up before
+      const down = from[0] < to[0]
+      const at = rest.indexOf(down ? to[to.length - 1] : to[0]) + (down ? 1 : 0)
+      const seq = [...rest.slice(0, at), ...from, ...rest.slice(at)]
+      const { stopOrder, pins } = reseat(route, get().stopOrder, visitPins, seq)
+      set({ stopOrder, visitPins: pins, isRouteAuto: false, autoBeforeMerge: false })
       persist()
-      scheduleReroute()
+      scheduleReroute(stopOrder)
+    },
+
+    probeMerge: (nodeKey, at, objectiveIds) => {
+      const route = get().route
+      const edit = mergeEdit(nodeKey, at, objectiveIds)
+      if (!route || !edit) return null
+      const plan = solve(edit.stopOrder, edit.pins)
+      if (!plan) return null
+      if (baseFit?.route !== route) baseFit = { route, fit: fitOf(route) }
+      const base = baseFit.fit
+      const next = fitOf(plan)
+      const homeless: Array<{ key: string; scu: number }> = []
+      for (const [key, scu] of next.homeless) if (!base.homeless.has(key)) homeless.push({ key, scu })
+      const { settings, looseBoxes, contracts } = get()
+      const pad = offGridFor(settings.activeShip)
+      const scuOf = new Map<string, number>()
+      for (const c of contracts) for (const o of c.objectives) boxList(o.boxes).forEach((s, i) => scuOf.set(`${o.id}#${i}`, s))
+      const stashed = looseBoxes.reduce((a, k) => a + (scuOf.get(k) ?? 0), 0)
+      return {
+        homeless,
+        stash: pad ? Math.max(0, pad.w * pad.l * pad.h - stashed) : 0,
+        stops: [base.stops, next.stops],
+        trips: [base.trips, next.trips],
+        feasible: [base.feasible, next.feasible]
+      }
+    },
+
+    mergePickups: (nodeKey, at, objectiveIds) => {
+      const edit = mergeEdit(nodeKey, at, objectiveIds)
+      if (!edit) return
+      const { isRouteAuto, visitPins, autoBeforeMerge } = get()
+      set({ stopOrder: edit.stopOrder, visitPins: edit.pins, isRouteAuto: false, autoBeforeMerge: Object.keys(visitPins).length ? autoBeforeMerge : isRouteAuto })
+      persist()
+      scheduleReroute(edit.stopOrder)
+    },
+
+    splitPickups: (keys) => {
+      const pins = { ...get().visitPins }
+      let hit = false
+      for (const k of keys)
+        if (k in pins) {
+          delete pins[k]
+          hit = true
+        }
+      if (!hit) return
+      // last merge undone, back to auto
+      if (!Object.keys(pins).length && get().autoBeforeMerge) {
+        set({ visitPins: pins, isRouteAuto: true, autoBeforeMerge: false })
+        persist()
+        return scheduleReroute()
+      }
+      set({ visitPins: pins })
+      persist()
+      scheduleReroute(get().stopOrder)
     },
 
     setStartLocation: (loc) => {
       if (loc === get().startLocation) return
       // explicit start overrides last position
-      set({ startLocation: loc, currentLocation: '', isRouteAuto: true })
+      set({ startLocation: loc, currentLocation: '', isRouteAuto: true, visitPins: {}, autoBeforeMerge: false })
       persist()
       scheduleReroute()
     },

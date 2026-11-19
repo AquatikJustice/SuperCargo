@@ -34,6 +34,8 @@ export interface RouteInput {
   aboard?: Set<number>
   /** load at their pickup's first visit, room or not */
   grabbed?: Set<number>
+  /** job to the visit it loads at, room or not; manual only */
+  pinned?: Map<number, number>
   /** permanent crates parked in the hold; their space is never plannable */
   fixtures?: ReadonlyMap<string, Placement>
 }
@@ -633,13 +635,23 @@ function planMultiTrip(input: RouteInput): RouteResult {
 
 // follow the user's order, never overloading
 function planManual(input: RouteInput): RouteResult {
-  const order = (input.fixedOrder ?? []).filter((v, i, a) => a.indexOf(v) === i)
+  // repeats are real visits; leftovers lap the distinct order
+  const visits = input.fixedOrder ?? []
+  const order = visits.filter((v, i, a) => a.indexOf(v) === i)
   const dist = input.dist
   const cap = input.capacity > 0 ? input.capacity : Infinity
-  // visit order is the grid's stacking order
+  // stack by each drop's next visit, laps included
+  let pass = 0
+  let at = -1
   const rankOf = (dest: number): number => {
-    const i = order.indexOf(dest)
-    return i < 0 ? order.length : i
+    const o = order.indexOf(dest)
+    if (o < 0) return 1e9
+    if (!pass) {
+      const j = visits.indexOf(dest, at + 1)
+      return j >= 0 ? j : visits.length + o
+    }
+    const lap = visits.length + (pass - 1) * order.length
+    return o > at ? lap + o : lap + order.length + o
   }
   const all = indexedJobs(input.jobs)
   // cargo already aboard skips its pickup and is proven to fit, oversized or not
@@ -649,12 +661,13 @@ function planManual(input: RouteInput): RouteResult {
   const pending = new Set(byIdx.keys())
   const seeded = [...aboardSet].flatMap((i) => byIdx.get(i) ?? [])
   const grabbed = input.grabbed ?? new Set<number>()
+  const pinned = input.pinned ?? new Map<number, number>()
   for (const j of seeded) pending.delete(j.idx)
   const aboard: IJob[] = [...seeded]
   const oracle = input.bays ? holdOracle(input.bays) : null
   if (oracle && seeded.length) oracle.take(oracleJobs(seeded), rankOf)
   let load = seeded.reduce((a, j) => a + j.scu, 0)
-  let cur = input.start ?? order[0] ?? 0
+  let cur = input.start ?? visits[0] ?? 0
   let total = 0
   let peak = load
   let trip = 0
@@ -665,22 +678,31 @@ function planManual(input: RouteInput): RouteResult {
   const nonDeferredLeft = (): boolean =>
     [...pending].some((i) => !deferred.has(i)) || aboard.some((j) => !deferred.has(j.idx))
 
-  let guard = all.length * (order.length + 2) + 200
-  while ((pending.size || aboard.length) && guard-- > 0) {
+  const seen = new Map<number, number>()
+  const waiting = (): boolean =>
+    [...pending].some((i) => (pinned.get(i) ?? -1) >= (seen.get((byIdx.get(i) as IJob).pickup) ?? 0))
+
+  let guard = all.length * (visits.length + order.length + 2) + 200
+  for (; (pending.size || aboard.length) && guard-- > 0; pass++) {
     let progressed = false
-    for (const L of order) {
+    const seq = pass ? order : visits
+    for (at = 0; at < seq.length; at++) {
+      const L = seq[at]
+      const visit = seen.get(L) ?? 0
+      seen.set(L, visit + 1)
       const gateDeferred = nonDeferredLeft()
       const drops = aboard.filter((j) => j.dest === L)
       let free = cap - load + drops.reduce((a, j) => a + j.scu, 0)
       const here = [...pending]
         .map((i) => byIdx.get(i) as IJob)
-        .filter((j) => j.pickup === L)
+        .filter((j) => j.pickup === L && (pinned.get(j.idx) ?? 0) <= visit)
         .filter((j) => !(gateDeferred && deferred.has(j.idx)))
         .sort((a, b) => b.scu - a.scu)
-      const forced = here.filter((j) => grabbed.has(j.idx))
+      const isForced = (j: IJob): boolean => grabbed.has(j.idx) || pinned.has(j.idx)
+      const forced = here.filter(isForced)
       const loads: IJob[] = []
       for (const j of here) {
-        if (!grabbed.has(j.idx) && j.scu <= free) {
+        if (!isForced(j) && j.scu <= free) {
           loads.push(j)
           free -= j.scu
         }
@@ -722,18 +744,27 @@ function planManual(input: RouteInput): RouteResult {
         }
       }
       if (load > peak) peak = load
-      stops.push({
-        node: L,
-        pickJobs,
-        dropJobs,
-        loadAfter: load,
-        trip,
-        deferJobs
-      })
+      const prev = stops[stops.length - 1]
+      // back to back at one node is one stop
+      if (prev?.node === L) {
+        prev.pickJobs.push(...pickJobs)
+        prev.dropJobs.push(...dropJobs)
+        prev.loadAfter = load
+        prev.trip = trip
+        prev.deferJobs = deferJobs
+      } else
+        stops.push({
+          node: L,
+          pickJobs,
+          dropJobs,
+          loadAfter: load,
+          trip,
+          deferJobs
+        })
       cur = L
       progressed = true
     }
-    if (!progressed) break
+    if (!progressed && pass && !waiting()) break
   }
 
   return {
