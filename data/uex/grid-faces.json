@@ -1,6 +1,6 @@
 {
   "source": "SuperCargo Grid Markup",
-  "syncedAt": "2026-11-13T01:11:57.495Z",
+  "syncedAt": "2026-11-21T17:07:11.150Z",
   "gridFaces": [
     {
       "ship": "Drake Ironclad",
@@ -4187,15 +4187,32 @@
         {
           "id": "main",
           "name": "Cargo",
-          "x": 0,
+          "x": -2,
           "y": 0,
-          "z": 0,
+          "z": -1,
           "w": 4,
-          "l": 4,
-          "h": 2,
-          "maxSize": 8
+          "l": 2,
+          "h": 4,
+          "maxSize": 8,
+          "faces": {
+            "z-": "exit",
+            "z+": "floor",
+            "x-": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "y-": "wall"
+          }
         }
-      ]
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false,
+        "x": 0,
+        "w": 1,
+        "l": 1,
+        "h": 1,
+        "z": 0
+      }
     },
     {
       "ship": "RSI Galaxy",
@@ -4306,6 +4323,146 @@
         "y": 0,
         "z": -6
       }
+    },
+    {
+      "ship": "Argo MOTH",
+      "bays": [
+        {
+          "id": "elevator",
+          "x": -2,
+          "z": 3,
+          "faces": {
+            "y-": "floor",
+            "x-": "wall",
+            "z+": "exit",
+            "x+": "wall",
+            "y+": "aisle",
+            "z-": "exit"
+          }
+        },
+        {
+          "id": "side",
+          "x": -7,
+          "faces": {
+            "x+": "floor",
+            "y+": "wall",
+            "z-": "wall",
+            "x-": "exit",
+            "y-": "aisle",
+            "z+": "aisle"
+          },
+          "z": -7
+        },
+        {
+          "id": "right",
+          "x": 3,
+          "faces": {
+            "x-": "floor",
+            "y+": "wall",
+            "z-": "wall",
+            "y-": "aisle",
+            "x+": "exit",
+            "z+": "aisle"
+          },
+          "w": 4,
+          "h": 4,
+          "l": 6,
+          "y": 0,
+          "z": -7
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Argo MOLE",
+      "bays": [
+        {
+          "id": "elevator",
+          "x": -2,
+          "z": -2,
+          "faces": {
+            "y+": "aisle",
+            "z+": "exit",
+            "z-": "exit",
+            "x+": "wall",
+            "x-": "wall",
+            "y-": "floor"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Esperia Prowler Utility",
+      "bays": [
+        {
+          "id": "main-2",
+          "x": 1,
+          "z": -2,
+          "faces": {
+            "x+": "exit",
+            "x-": "floor",
+            "z+": "wall",
+            "z-": "wall",
+            "y+": "wall",
+            "y-": "wall"
+          }
+        },
+        {
+          "id": "main-1",
+          "x": -3,
+          "z": -2,
+          "faces": {
+            "x-": "exit",
+            "x+": "floor",
+            "z+": "wall",
+            "z-": "wall",
+            "y+": "wall",
+            "y-": "wall"
+          }
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Apollo Triage",
+      "bays": [
+        {
+          "id": "rsi-apollo-cargo-inventory-main-2",
+          "x": 4,
+          "z": -2,
+          "faces": {
+            "z+": "wall",
+            "y-": "floor",
+            "x-": "wall",
+            "y+": "wall",
+            "z-": "exit"
+          }
+        },
+        {
+          "id": "rsi-apollo-cargo-inventory-main-1",
+          "x": -6,
+          "z": -2,
+          "faces": {
+            "z+": "wall",
+            "y-": "floor",
+            "x+": "wall",
+            "x-": "wall",
+            "y+": "wall",
+            "z-": "exit"
+          }
+        }
+      ],
+      "anchored": true
     }
   ]
 }
