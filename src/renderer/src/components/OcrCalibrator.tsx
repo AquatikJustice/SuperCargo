@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { useStore } from '../state/store'
-import { C, F, GLOW } from '../theme'
+import { C, F, GLOW, fmt } from '../theme'
 import type { CropRect, OcrResult } from '@shared/types'
 import { Btn } from './ui'
 
@@ -105,7 +105,8 @@ export default function OcrCalibrator(): React.ReactElement {
             lineHeight: 1.6
           }}
         >
-          Capture your screen, then drag the box over the contract panel.
+          Capture your screen, then drag the box over the whole contract panel, from the Reward line at
+          the top right down to the last objective.
         </div>
       ) : (
         <div
@@ -173,6 +174,16 @@ export default function OcrCalibrator(): React.ReactElement {
                   {Math.round(test.confidence)}% {test.ms} ms
                 </span>
               </div>
+              {test.reward ? (
+                <div style={{ fontFamily: F.mono, fontSize: 12, color: C.body, padding: '2px 0' }}>
+                  reward {fmt(test.reward)} aUEC
+                </div>
+              ) : (
+                <div style={{ fontFamily: F.body, fontSize: 12, color: C.amber, padding: '2px 0' }}>
+                  No reward read. Make sure the box includes the Reward line at the top right, then test
+                  again.
+                </div>
+              )}
               {test.objectives.length === 0 ? (
                 <div style={{ fontFamily: F.body, fontSize: 12, color: C.amber }}>
                   No objectives found. Move the capture box over the objective lines, then test again.
