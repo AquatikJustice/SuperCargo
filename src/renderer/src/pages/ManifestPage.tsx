@@ -433,7 +433,7 @@ function ByDestination({
         const merge = dragged ? mergeOf(dragged, stop) : null
         const reorder = !!dragged && reorderable && !!dragged.steps?.length && !dragged.start && station(dragged) !== station(stop)
         const isOver = over?.idx === stop.idx && dragIdx !== stop.idx
-        const pinnedKeys = (stop.pickups ?? []).filter((p) => p.node && !p.picked && `${p.objectiveId}@${p.node}` in visitPins).map((p) => `${p.objectiveId}@${p.node}`)
+        const pinnedKeys = (stop.pickups ?? []).filter((p) => p.node && !p.picked).map((p) => `${p.objectiveId}@${p.node}`).filter((k) => k in visitPins)
         return (
         <div
           key={`${stop.idx}-${stop.pickupOnly ? 'p' : 'd'}-${stop.destination}`}
@@ -597,7 +597,7 @@ function ByDestination({
         <MergeModal
           station={ask.plan.name}
           later={ask.plan.later}
-          lines={ask.plan.lines.map((l) => ({ objectiveId: l.objectiveId, commodity: l.commodity, ref: l.ref, scu: l.scu, boxCount: l.boxCount, boxStr: l.boxStr, destination: l.destination }))}
+          lines={ask.plan.lines}
           initial={ask.initial}
           probe={(ids) => probe(ask.plan, ids)}
           onMerge={(ids) => {

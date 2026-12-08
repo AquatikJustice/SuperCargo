@@ -752,7 +752,7 @@ function planManual(input: RouteInput): RouteResult {
         prev.loadAfter = load
         prev.trip = trip
         prev.deferJobs = deferJobs
-      } else
+      } else {
         stops.push({
           node: L,
           pickJobs,
@@ -761,6 +761,7 @@ function planManual(input: RouteInput): RouteResult {
           trip,
           deferJobs
         })
+      }
       cur = L
       progressed = true
     }

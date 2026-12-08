@@ -14,7 +14,7 @@ interface OrtTensor {
   data: Float32Array
   dims: number[]
 }
-interface OrtSession {
+export interface OrtSession {
   inputNames?: string[]
   outputNames?: string[]
   run(feeds: Record<string, unknown>): Promise<Record<string, OrtTensor>>
@@ -25,7 +25,14 @@ interface OrtModule {
   InferenceSession?: { create(p: string): Promise<OrtSession> }
   default?: { InferenceSession?: { create(p: string): Promise<OrtSession> } }
 }
-const loadOrt = async (): Promise<OrtModule> => (await import('onnxruntime-node')) as unknown as OrtModule
+export const loadOrt = async (): Promise<OrtModule> => (await import('onnxruntime-node')) as unknown as OrtModule
+
+export async function createSession(file: string): Promise<OrtSession> {
+  const ort = await loadOrt()
+  const create = ort.InferenceSession?.create ?? ort.default?.InferenceSession?.create
+  if (!create) throw new Error('onnxruntime-node missing InferenceSession.create')
+  return create(file)
+}
 
 export class OnnxEngine implements OcrEngine {
   readonly id = 'onnx'
@@ -68,10 +75,7 @@ export class OnnxEngine implements OcrEngine {
         if (!fs.existsSync(this.modelPath()) || !fs.existsSync(this.charsetPath())) {
           throw new Error('model.onnx / charset.json not found in ocr-model/')
         }
-        const ort = await loadOrt()
-        const create = ort.InferenceSession?.create ?? ort.default?.InferenceSession?.create
-        if (!create) throw new Error('onnxruntime-node missing InferenceSession.create')
-        this.session = await create(this.modelPath())
+        this.session = await createSession(this.modelPath())
         this.chars = JSON.parse(fs.readFileSync(this.charsetPath(), 'utf8')).chars
         return true
       } catch (e) {

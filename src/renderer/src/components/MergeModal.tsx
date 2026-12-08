@@ -8,7 +8,6 @@ export interface MergeLine {
   commodity: string
   ref: string
   scu: number
-  boxCount: number
   boxStr: string
   destination: string
 }

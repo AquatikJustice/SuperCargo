@@ -3,10 +3,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { app, nativeImage } from 'electron'
+import { createSession, loadOrt, type OrtSession } from './onnxEngine'
 
 const DET_W = 1280
 const DET_H = 768
-const MASK_THR = 0.55
+const MASK_THRESH = 0.55
 const BOX_THRESH = 0.5
 const CLOSE_W = 12
 const PAD_X = 5
@@ -24,22 +25,6 @@ export interface LineBox {
   y1: number
 }
 
-interface OrtTensor {
-  data: Float32Array
-  dims: number[]
-}
-interface OrtSession {
-  inputNames?: string[]
-  run(feeds: Record<string, unknown>): Promise<Record<string, OrtTensor>>
-  release?(): Promise<void>
-}
-interface OrtModule {
-  Tensor: new (t: string, d: Float32Array, dims: number[]) => unknown
-  InferenceSession?: { create(p: string): Promise<OrtSession> }
-  default?: { InferenceSession?: { create(p: string): Promise<OrtSession> } }
-}
-const loadOrt = async (): Promise<OrtModule> => (await import('onnxruntime-node')) as unknown as OrtModule
-
 export class LineDetector {
   private session: OrtSession | null = null
   private loadFailed = false
@@ -56,10 +41,7 @@ export class LineDetector {
     if (this.session) return true
     if (this.loadFailed || !fs.existsSync(this.modelPath())) return false
     try {
-      const ort = await loadOrt()
-      const create = ort.InferenceSession?.create ?? ort.default?.InferenceSession?.create
-      if (!create) throw new Error('onnxruntime-node missing InferenceSession.create')
-      this.session = await create(this.modelPath())
+      this.session = await createSession(this.modelPath())
       return true
     } catch (e) {
       this.loadFailed = true
@@ -89,7 +71,7 @@ export class LineDetector {
 
   private components(prob: Float32Array): LineBox[] {
     const on = new Uint8Array(DET_W * DET_H)
-    for (let i = 0; i < on.length; i++) on[i] = prob[i] > MASK_THR ? 1 : 0
+    for (let i = 0; i < on.length; i++) on[i] = prob[i] > MASK_THRESH ? 1 : 0
     // close word gaps along rows only, stacked lines stay apart
     for (let y = 0; y < DET_H; y++) {
       const row = y * DET_W

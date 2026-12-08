@@ -589,7 +589,6 @@ export const useStore = create<StoreState>((set, get, api) => {
       deferredObjectives: doc.deferred ?? [],
       grabbedObjectives: doc.grabbed ?? [],
       visitPins: doc.pins ?? {},
-
       autoBeforeMerge: doc.pinsAuto ?? false,
       storAlls: doc.storAlls ?? {},
       dismissedMissions: doc.dismissed ?? [],
@@ -668,9 +667,6 @@ export const useStore = create<StoreState>((set, get, api) => {
       Object.keys(pins).length ? new Map(Object.entries(pins)) : undefined
     ]
   }
-  // merge modal reads probes synchronously
-  const solve = (stops: string[] | undefined, pins: Record<string, number>): RoutePlan | null =>
-    computeRoutePlan(...routeArgs(get(), stops, pins))
   const fitOf = (plan: RoutePlan): HoldFit => {
     const { contracts, order, settings, looseBoxes, storAlls } = get()
     const crates = storAlls[settings.activeShip]
@@ -963,7 +959,6 @@ export const useStore = create<StoreState>((set, get, api) => {
     deferredObjectives: [],
     grabbedObjectives: [],
     visitPins: {},
-
     autoBeforeMerge: false,
     storAlls: {},
     dismissedMissions: [],
@@ -1075,7 +1070,6 @@ export const useStore = create<StoreState>((set, get, api) => {
         deferredObjectives: manifest.deferred ?? [],
         grabbedObjectives: manifest.grabbed ?? [],
         visitPins: manifest.pins ?? {},
-
         autoBeforeMerge: manifest.pinsAuto ?? false,
         storAlls: manifest.storAlls ?? {},
         dismissedMissions: manifest.dismissed ?? [],
@@ -1265,7 +1259,6 @@ export const useStore = create<StoreState>((set, get, api) => {
           deferredObjectives: doc.deferred ?? [],
           grabbedObjectives: doc.grabbed ?? [],
           visitPins: doc.pins ?? {},
-
           autoBeforeMerge: doc.pinsAuto ?? false,
           storAlls: doc.storAlls ?? {},
           loadedPins: doc.loadedPins ?? {},
@@ -1655,7 +1648,6 @@ export const useStore = create<StoreState>((set, get, api) => {
         deferredObjectives: [],
         grabbedObjectives: [],
         visitPins: {},
-
         autoBeforeMerge: false,
         loadingActive: false,
         loadingIdx: 0
@@ -1805,7 +1797,6 @@ export const useStore = create<StoreState>((set, get, api) => {
         deferredObjectives: [],
         grabbedObjectives: [],
         visitPins: {},
-
         autoBeforeMerge: false,
         isRouteAuto: true,
         currentLocation: ''
@@ -2010,7 +2001,8 @@ export const useStore = create<StoreState>((set, get, api) => {
       const route = get().route
       const edit = mergeEdit(nodeKey, at, objectiveIds)
       if (!route || !edit) return null
-      const plan = solve(edit.stopOrder, edit.pins)
+      // merge modal reads probes synchronously
+      const plan = computeRoutePlan(...routeArgs(get(), edit.stopOrder, edit.pins))
       if (!plan) return null
       if (baseFit?.route !== route) baseFit = { route, fit: fitOf(route) }
       const base = baseFit.fit
