@@ -1,0 +1,17 @@
+# tester build: own install, shortcut and %APPDATA% folder, so it sits next to the release
+extends: electron-builder.yml
+appId: space.supercargo.beta
+productName: SuperCargo Beta
+extraMetadata:
+  name: supercargo-beta
+
+nsis:
+  shortcutName: SuperCargo Beta
+  artifactName: SuperCargo-Setup-${version}.${ext}
+
+portable:
+  artifactName: SuperCargo-Portable-${version}.${ext}
+
+linux:
+  executableName: supercargo-beta
+  artifactName: SuperCargo-${version}.${ext}
