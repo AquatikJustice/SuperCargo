@@ -1,4 +1,4 @@
-# tester build: own install, shortcut and %APPDATA% folder, so it sits next to the release
+# tester build, installs next to the release
 extends: electron-builder.yml
 appId: space.supercargo.beta
 productName: SuperCargo Beta

@@ -65,7 +65,7 @@ export function loadSettings(): AppSettings {
   return { ...readJson<AppSettings>(SETTINGS_FILE, DEFAULT_SETTINGS), ...forcedSettings() }
 }
 
-// older installs saved tesseract; beta testers can't opt out of uploads
+// old installs saved tesseract; betas always upload
 export function forcedSettings(): Partial<AppSettings> {
   const beta = app.getVersion().includes('-')
   return { ocrEngine: 'cargocr', ...(beta ? { shareUsageStats: true, contributeTrainingData: true } : {}) }
