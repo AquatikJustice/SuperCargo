@@ -66,8 +66,8 @@ export default function Onboarding(): React.ReactElement {
           onToggle={() => setCapture((v) => !v)}
           recommended
         >
-          The game log leaves out a few details, so SuperCargo screenshots the contract to read them.
-          It stays on your PC unless you turn on sharing below.
+          The game log leaves out a few details, so SuperCargo screenshots the contract to read them.{' '}
+          {isBeta ? 'The beta shares them, see below.' : 'It stays on your PC unless you turn on sharing below.'}
         </ConsentCard>
 
         <ConsentCard
