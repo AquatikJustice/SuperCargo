@@ -1,4 +1,4 @@
-// CRNN+CTC ONNX recognizer, preprocessing must match scripts/train/dataset.py
+// CRNN+CTC ONNX recognizer, preprocessing must match the lab's dataset.py
 
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -6,6 +6,8 @@ import { app, nativeImage } from 'electron'
 import type { OcrEngine, OcrRecognition } from './engine'
 
 const IMG_H = 32
+// trained on black-padded lines, misreads line ends without it
+const RIGHT_PAD = 256
 
 // optional dep ships no types
 interface OrtTensor {
@@ -88,16 +90,17 @@ export class OnnxEngine implements OcrEngine {
     const { width } = resized.getSize()
     const bmp = resized.toBitmap() // bgra
     const w = Math.max(1, width)
-    const data = new Float32Array(IMG_H * w)
+    const outW = w + RIGHT_PAD
+    const data = new Float32Array(IMG_H * outW).fill(-1)
     for (let y = 0; y < IMG_H; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4
         const b = bmp[i], g = bmp[i + 1], r = bmp[i + 2]
         const gray = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-        data[y * w + x] = (gray - 0.5) / 0.5
+        data[y * outW + x] = (gray - 0.5) / 0.5
       }
     }
-    return { data, width: w }
+    return { data, width: outW }
   }
 
   private decode(logits: Float32Array, T: number, C: number): { text: string; confidence: number } {

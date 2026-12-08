@@ -39,6 +39,12 @@ extraResources:
     to: tessdata
     filter:
       - eng.traineddata.gz
+  # CargOCR model, seeded into userData at startup
+  - from: resources/ocr-model
+    to: ocr-model
+    filter:
+      - '*.onnx'
+      - charset.json
 
 # tesseract.js loads its worker script + wasm core from disk at runtime; they
 # must live outside the asar archive or recognition fails in the packaged app.

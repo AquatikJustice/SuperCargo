@@ -23,6 +23,8 @@ Thumbs.db
 training-data/
 glyph-atlas/
 models/
+resources/ocr-model/*
+!resources/ocr-model/README.md
 harvested/
 scripts/train/.venv/
 **/__pycache__/

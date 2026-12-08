@@ -7,6 +7,7 @@ import * as telemetry from '../telemetry'
 import type { OcrEngine } from './engine'
 import { TesseractEngine } from './tesseractEngine'
 import { OnnxEngine } from './onnxEngine'
+import { CargOcrEngine } from './cargOcrEngine'
 import { stashPending, commitSample, readPending, sampleCount, type SampleLabel } from './samples'
 
 let activeEngine: OcrEngine | null = null
@@ -26,7 +27,7 @@ function engineFor(id: string): OcrEngine {
   idle = setTimeout(release, IDLE_MS)
   if (activeEngine && activeEngine.id === id) return activeEngine
   if (activeEngine) void activeEngine.dispose()
-  activeEngine = id === 'onnx' ? new OnnxEngine() : new TesseractEngine()
+  activeEngine = id === 'cargocr' ? new CargOcrEngine() : id === 'onnx' ? new OnnxEngine() : new TesseractEngine()
   return activeEngine
 }
 
@@ -44,7 +45,9 @@ export async function engineInfo(settings: AppSettings): Promise<OcrEngineInfo> 
     detail: available
       ? assetsReady
         ? `${sampleCount()} training samples collected`
-        : 'Language data downloads on first capture'
+        : engine.id === 'tesseract'
+          ? 'Language data downloads on first capture'
+          : 'Model files are missing, reinstall SuperCargo'
       : 'Engine failed to load'
   }
 }

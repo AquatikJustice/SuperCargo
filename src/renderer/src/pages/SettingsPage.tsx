@@ -321,8 +321,8 @@ export default function SettingsPage(): React.ReactElement {
         <span style={keyStyle}>Engine</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           {[
+            { id: 'cargocr', label: 'CARGOCR' },
             { id: 'tesseract', label: 'TESSERACT' }
-            // onnx hidden until model ships
           ].map((e) => {
             const active = (settings.ocrEngine || 'tesseract') === e.id
             return (

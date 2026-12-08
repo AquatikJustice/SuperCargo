@@ -13,6 +13,7 @@ import { scanSessionLog } from './scanLog'
 import { randomUUID } from 'node:crypto'
 import { listDisplays } from './capture'
 import { engineInfo, capturePreview, runOcr, saveSample } from './ocr'
+import { seedOcrModelIfNeeded } from './ocr/ocrAssets'
 import { prunePending } from './ocr/samples'
 import * as contractData from './contractData'
 import * as telemetry from './telemetry'
@@ -789,6 +790,7 @@ if (!gotLock) {
 
     // seed bundled, refresh in background
     seedCacheIfNeeded()
+    seedOcrModelIfNeeded()
     contractData.setOverrides(loadCachedContractOverrides())
     pushRosters()
     watchGridFacesDev()
