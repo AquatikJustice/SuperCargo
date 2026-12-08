@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import * as fs from 'node:fs'
 import { IPC } from '@shared/channels'
 import type { AppSettings, ManifestDoc, HistoryDoc, OcrEditTally, OcrResult, OcrWaitState, BoxSizeReport, CrewSnapshot, CrewMember, CrewMirror, DataSyncResult } from '@shared/types'
-import { loadSettings, saveSettings, loadManifest, saveManifest, loadHistory, saveHistory, loadWindowState, saveWindowState } from './store'
+import { loadSettings, saveSettings, forcedSettings, loadManifest, saveManifest, loadHistory, saveHistory, loadWindowState, saveWindowState } from './store'
 import { detectInstalls, orderChannels, channelFromPath } from './installDetect'
 import { LogWatcher } from './logWatcher'
 import { initUpdater, checkForUpdates, quitAndInstall } from './updater'
@@ -371,7 +371,7 @@ async function runOcrAndPush(targetMissionId?: string): Promise<void> {
   } catch (e) {
     send(IPC.evtOcrResult, {
       ok: false,
-      engine: settings.ocrEngine || 'tesseract',
+      engine: settings.ocrEngine,
       ms: 0,
       confidence: 0,
       rawText: '',
@@ -438,7 +438,7 @@ function startWaitCapture(missionId: string, info: Omit<OcrWaitState, 'active' |
       send(IPC.evtOcrResult, {
         ...(result ?? {
           ok: false,
-          engine: settings.ocrEngine || 'tesseract',
+          engine: settings.ocrEngine,
           ms: 0,
           confidence: 0,
           rawText: '',
@@ -529,7 +529,7 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.settingsSet, (e, patch: Partial<AppSettings>) => {
     const prev = settings
-    settings = { ...settings, ...patch }
+    settings = { ...settings, ...patch, ...forcedSettings() }
     saveSettings(settings)
 
     if (patch.alwaysOnTop !== undefined && mainWindow) {

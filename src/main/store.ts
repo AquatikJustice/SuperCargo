@@ -19,7 +19,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ocrCaptureDelay: 3,
   ocrAutoCapture: false,
   ocrCaptureTarget: 'window',
-  ocrEngine: 'tesseract',
+  ocrEngine: 'cargocr',
   ocrDisplayId: '',
   ocrCrop: { x: 0.32, y: 0.2, w: 0.36, h: 0.6 },
   ocrHotkey: 'CommandOrControl+Shift+C',
@@ -62,7 +62,13 @@ function writeJson(file: string, value: unknown): void {
 }
 
 export function loadSettings(): AppSettings {
-  return readJson<AppSettings>(SETTINGS_FILE, DEFAULT_SETTINGS)
+  return { ...readJson<AppSettings>(SETTINGS_FILE, DEFAULT_SETTINGS), ...forcedSettings() }
+}
+
+// older installs saved tesseract; beta testers can't opt out of uploads
+export function forcedSettings(): Partial<AppSettings> {
+  const beta = app.getVersion().includes('-')
+  return { ocrEngine: 'cargocr', ...(beta ? { shareUsageStats: true, contributeTrainingData: true } : {}) }
 }
 
 export function saveSettings(settings: AppSettings): void {

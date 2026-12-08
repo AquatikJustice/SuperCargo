@@ -86,7 +86,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   ocrCaptureDelay: 3,
   ocrAutoCapture: false,
   ocrCaptureTarget: 'window',
-  ocrEngine: 'tesseract',
+  ocrEngine: 'cargocr',
   ocrDisplayId: '',
   ocrCrop: { x: 0.32, y: 0.2, w: 0.36, h: 0.6 },
   ocrHotkey: 'CommandOrControl+Shift+C',
@@ -2245,7 +2245,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         set({
           ocrResult: {
             ok: false,
-            engine: get().settings.ocrEngine || 'tesseract',
+            engine: get().settings.ocrEngine,
             ms: 0,
             confidence: 0,
             rawText: '',

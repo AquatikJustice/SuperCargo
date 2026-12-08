@@ -8,6 +8,7 @@ import PrivacyPolicy from './PrivacyPolicy'
 export default function Onboarding(): React.ReactElement {
   const settings = useStore((s) => s.settings)
   const updateSettings = useStore((s) => s.updateSettings)
+  const isBeta = useStore((s) => s.appVersion.includes('-'))
 
   // uploads default off, capture on
   const [capture, setCapture] = useState(true)
@@ -55,7 +56,8 @@ export default function Onboarding(): React.ReactElement {
           SuperCargo
         </h1>
         <p style={{ margin: '0 0 28px', fontFamily: F.body, fontSize: 16, lineHeight: 1.6, color: C.textBody }}>
-          SuperCargo turns your hauling contracts into a packing plan and delivery route. Two quick choices first, both changeable in Settings.
+          SuperCargo turns your hauling contracts into a packing plan and delivery route.{' '}
+          {isBeta ? 'Sharing stays on in the beta so OCR misreads get caught.' : 'Two quick choices first, both changeable in Settings.'}
         </p>
 
         <ConsentCard
@@ -69,11 +71,12 @@ export default function Onboarding(): React.ReactElement {
         </ConsentCard>
 
         <ConsentCard
-          title="Help improve recognition (optional)"
+          title={isBeta ? 'Help improve recognition' : 'Help improve recognition (optional)'}
           on={contribute}
-          onToggle={() => setContribute((v) => !v)}
+          onToggle={() => !isBeta && setContribute((v) => !v)}
         >
-          Share an anonymous screenshot of your contract plus your reviewed text to improve the OCR. Disabled by default.
+          Share an anonymous screenshot of your contract plus your reviewed text to improve the OCR.{' '}
+          {isBeta ? 'Always on in the beta.' : 'Disabled by default.'}
         </ConsentCard>
 
         <div style={{ marginTop: 8 }}>

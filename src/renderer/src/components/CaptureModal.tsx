@@ -428,7 +428,7 @@ export default function CaptureModal(): React.ReactElement | null {
             )}
             <OcrCapturePane
               recognizing={recognizing}
-              engineLabel={ocrEngine?.label ?? 'Tesseract'}
+              engineLabel={ocrEngine?.label ?? 'CargOCR'}
               available={ocrEngine?.available ?? true}
               detail={ocrEngine?.detail}
               error={ocrResult && !ocrResult.ok ? ocrResult.error : undefined}

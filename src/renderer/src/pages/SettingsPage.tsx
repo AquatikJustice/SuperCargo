@@ -49,6 +49,7 @@ export default function SettingsPage(): React.ReactElement {
   const updateSettings = useStore((s) => s.updateSettings)
   const watcher = useStore((s) => s.watcher)
   const appVersion = useStore((s) => s.appVersion)
+  const isBeta = appVersion.includes('-')
   const update = useStore((s) => s.update)
   const checkForUpdates = useStore((s) => s.checkForUpdates)
   const ships = useStore((s) => s.ships)
@@ -320,32 +321,7 @@ export default function SettingsPage(): React.ReactElement {
       <div style={rowStyle}>
         <span style={keyStyle}>Engine</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          {[
-            { id: 'cargocr', label: 'CARGOCR' },
-            { id: 'tesseract', label: 'TESSERACT' }
-          ].map((e) => {
-            const active = (settings.ocrEngine || 'tesseract') === e.id
-            return (
-              <Btn
-                key={e.id}
-                onClick={() => void updateSettings({ ocrEngine: e.id }).then(() => refreshOcrEngine())}
-                style={{
-                  border: `1px solid ${active ? C.acc : 'rgba(255,255,255,0.16)'}`,
-                  background: active ? C.accFill : 'transparent',
-                  color: active ? C.text : C.body,
-                  textShadow: active ? GLOW : 'none',
-                  fontFamily: F.display,
-                  fontSize: 11,
-                  letterSpacing: '0.12em',
-                  padding: '6px 12px',
-                  cursor: 'pointer'
-                }}
-                hoverStyle={active ? {} : { border: `1px solid ${C.acc}` }}
-              >
-                {e.label}
-              </Btn>
-            )
-          })}
+          <span style={{ fontFamily: F.mono, fontSize: 13, color: C.text }}>CargOCR</span>
           {ocrEngine ? (
             ocrEngine.available ? (
               <Pill color={ocrEngine.assetsReady ? C.green : C.amber} text={ocrEngine.assetsReady ? 'READY' : 'NEEDS DATA'} />
@@ -488,6 +464,7 @@ export default function SettingsPage(): React.ReactElement {
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
           <Toggle
             on={settings.contributeTrainingData}
+            disabled={isBeta}
             onClick={() =>
               void updateSettings({ contributeTrainingData: !settings.contributeTrainingData }).then(() =>
                 window.supercargo.getTelemetryStatus().then(setTelemetry)
@@ -495,7 +472,7 @@ export default function SettingsPage(): React.ReactElement {
             }
           />
           <span style={{ fontFamily: F.body, fontSize: 12, color: C.dim, lineHeight: 1.6, maxWidth: 540 }}>
-            Shares your contract screenshots and reviewed text to improve OCR accuracy.
+            {isBeta && 'Always on in the beta. '}Shares your contract screenshots and reviewed text to improve OCR accuracy.
           </span>
         </div>
       </div>
@@ -582,11 +559,12 @@ export default function SettingsPage(): React.ReactElement {
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
           <Toggle
             on={settings.shareUsageStats}
+            disabled={isBeta}
             onClick={() => void updateSettings({ shareUsageStats: !settings.shareUsageStats })}
           />
           <span style={{ fontFamily: F.body, fontSize: 12, color: C.dim, lineHeight: 1.6, maxWidth: 540 }}>
-            Shares anonymous usage stats like OCR accuracy, which features get used, and the ships you haul
-            with.
+            {isBeta && 'Always on in the beta. '}Shares anonymous usage stats like OCR accuracy, which features get used,
+            and the ships you haul with.
           </span>
         </div>
       </div>

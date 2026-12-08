@@ -32,7 +32,7 @@ function engineFor(id: string): OcrEngine {
 }
 
 export async function engineInfo(settings: AppSettings): Promise<OcrEngineInfo> {
-  const engine = engineFor(settings.ocrEngine || 'tesseract')
+  const engine = engineFor(settings.ocrEngine)
   const [available, assetsReady] = await Promise.all([
     engine.isAvailable(),
     engine.assetsReady()
@@ -63,7 +63,7 @@ export async function runOcr(
   settings: AppSettings,
   aroundCapture: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn()
 ): Promise<OcrResult> {
-  const engine = engineFor(settings.ocrEngine || 'tesseract')
+  const engine = engineFor(settings.ocrEngine)
   const base: OcrResult = { ok: false, engine: engine.id, ms: 0, confidence: 0, rawText: '', objectives: [] }
 
   // window capture excludes overlapping windows so it needs no hiding; falls back to display capture otherwise
@@ -130,7 +130,7 @@ export function saveSample(
 ): boolean {
   const full: SampleLabel = {
     ...label,
-    engine: settings.ocrEngine || 'tesseract',
+    engine: settings.ocrEngine,
     savedAt: new Date().toISOString()
   }
   // read before commit renames it
