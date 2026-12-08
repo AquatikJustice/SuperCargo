@@ -1,4 +1,4 @@
-// CRNN+CTC ONNX recognizer, preprocessing must match the lab's dataset.py
+// preprocessing must match the lab's dataset.py
 
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -6,7 +6,7 @@ import { app, nativeImage } from 'electron'
 import type { OcrEngine, OcrRecognition } from './engine'
 
 const IMG_H = 32
-// trained on black-padded lines, misreads line ends without it
+// trained padded, misreads line ends without it
 const RIGHT_PAD = 256
 
 // optional dep ships no types

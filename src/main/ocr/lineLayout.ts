@@ -10,7 +10,7 @@ const stacked = (a: OcrWord, b: OcrWord): boolean => overlapX(a, b) > 0.3 * Math
 
 // reorderColumns can't split three columns
 export function layoutLines(all: OcrWord[]): string {
-  // drop words re-boxed inside their own line, not lines under a blob
+  // re-boxed dupes, not lines under a blob
   const tall = (a: OcrWord, b: OcrWord): boolean => b.y1 - b.y0 > 1.5 * (a.y1 - a.y0)
   const words = all.filter(
     (a) => !all.some((b) => b !== a && area(b) > area(a) && !tall(a, b) && inside(a, b) > 0.8 * area(a))

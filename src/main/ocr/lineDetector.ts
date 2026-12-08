@@ -1,4 +1,4 @@
-// finds text lines; post-processing mirrors the lab's eval_detector.py
+// post-processing mirrors the lab's eval_detector.py
 
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -146,7 +146,7 @@ export class LineDetector {
     const out: LineBox[] = []
     for (const b of this.components(prob)) {
       const ext = ((b.x1 - b.x0) * TARGET_SHRINK_X) / (1 - 2 * TARGET_SHRINK_X)
-      // short amounts lose their last digit; more left room misreads the currency sign
+      // short amounts drop their last digit without it
       const extR = Math.max(ext, b.y1 - b.y0)
       // fixed pad shrinks text on big captures
       const padY = PAD_Y_SHARE * (b.y1 - b.y0)

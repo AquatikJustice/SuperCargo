@@ -155,7 +155,7 @@ function cleanFragment(s: string): string {
 const DEST_TAIL =
   /\b(?:rewar\w*|accept\w*|abandon\w*|share\w*|a?uec|scu|collect|deliver\w*|objective\w*|complete\w*|active|tracked|c?ontract\w*|mission\w*|location|for\s+(?:you|a|an|the)|is\s+(?:a|an|the))\b/i
 
-// drop a trailing "on <body>"/"above"/"within" suffix; scoped to a body so it can't eat a real location
+// body-scoped so it can't eat a real location
 const DEST_BODY_SUFFIX =
   /\s+(?:on\s+(?:hurston|crusader|arccorp|micro\s?tech|pyro|magnus|terra|nyx|stanton)|above|within)\b.*$/i
 

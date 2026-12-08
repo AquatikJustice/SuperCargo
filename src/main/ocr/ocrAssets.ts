@@ -13,7 +13,7 @@ function srcDir(): string {
   return candidates.find((p) => fs.existsSync(p)) ?? candidates[0]
 }
 
-// recopy whenever the bundled set changes, or an update keeps the old model
+// else an update keeps the old model
 export function seedOcrModelIfNeeded(): void {
   const src = srcDir()
   const dst = path.join(app.getPath('userData'), 'ocr-model')
