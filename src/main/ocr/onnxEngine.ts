@@ -31,8 +31,8 @@ export async function createSession(file: string): Promise<OrtSession> {
   const ort = await loadOrt()
   const create = ort.InferenceSession?.create ?? ort.default?.InferenceSession?.create
   if (!create) throw new Error('onnxruntime-node missing InferenceSession.create')
-  // the arena crashes electron's main process on linux
-  return create(file, { enableCpuMemArena: false, enableMemPattern: false })
+  // electron's linux allocator aborts on ort's 1 GiB+ blocks
+  return create(file, process.platform === 'linux' ? { enableCpuMemArena: false, enableMemPattern: false } : {})
 }
 
 export class OnnxEngine implements OcrEngine {
