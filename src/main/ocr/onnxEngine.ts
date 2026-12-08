@@ -22,8 +22,8 @@ export interface OrtSession {
 }
 interface OrtModule {
   Tensor: new (type: string, data: Float32Array, dims: number[]) => unknown
-  InferenceSession?: { create(p: string): Promise<OrtSession> }
-  default?: { InferenceSession?: { create(p: string): Promise<OrtSession> } }
+  InferenceSession?: { create(p: string, opts?: object): Promise<OrtSession> }
+  default?: { InferenceSession?: { create(p: string, opts?: object): Promise<OrtSession> } }
 }
 export const loadOrt = async (): Promise<OrtModule> => (await import('onnxruntime-node')) as unknown as OrtModule
 
@@ -31,7 +31,8 @@ export async function createSession(file: string): Promise<OrtSession> {
   const ort = await loadOrt()
   const create = ort.InferenceSession?.create ?? ort.default?.InferenceSession?.create
   if (!create) throw new Error('onnxruntime-node missing InferenceSession.create')
-  return create(file)
+  // the arena crashes electron's main process on linux
+  return create(file, { enableCpuMemArena: false, enableMemPattern: false })
 }
 
 export class OnnxEngine implements OcrEngine {
