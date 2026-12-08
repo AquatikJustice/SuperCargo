@@ -25,6 +25,9 @@ files:
   # the live window/taskbar icon is loaded at runtime from ../../resources/icon.png
   # (relative to out/main); the exe + installer icon comes from build/icon.ico.
   - resources/icon.png
+  # onnxruntime ships every platform's binaries, keep only the one being built
+  - '!node_modules/onnxruntime-node/bin/**'
+  - 'node_modules/onnxruntime-node/bin/*/${platform}/${arch}/**'
 
 # Bundled UEX lists (ships, freight locations, commodities). Shipped as an offline
 # seed; the app refreshes them from the repo at launch. Copied to resources/data/uex
