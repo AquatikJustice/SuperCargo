@@ -57,13 +57,13 @@ export default function Onboarding(): React.ReactElement {
         </h1>
         <p style={{ margin: '0 0 28px', fontFamily: F.body, fontSize: 16, lineHeight: 1.6, color: C.textBody }}>
           SuperCargo turns your hauling contracts into a packing plan and delivery route.{' '}
-          {isBeta ? 'Sharing stays on in the beta so OCR misreads get caught.' : 'Two quick choices first, both changeable in Settings.'}
+          {isBeta ? 'Capture and sharing stay on in the beta so OCR misreads get caught.' : 'Two quick choices first, both changeable in Settings.'}
         </p>
 
         <ConsentCard
           title="Screen capture (OCR)"
           on={capture}
-          onToggle={() => setCapture((v) => !v)}
+          onToggle={() => !isBeta && setCapture((v) => !v)}
           recommended
         >
           The game log leaves out a few details, so SuperCargo screenshots the contract to read them.{' '}

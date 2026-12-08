@@ -436,9 +436,9 @@ export default function SettingsPage(): React.ReactElement {
       <div style={rowStyle}>
         <span style={keyStyle}>Auto-capture on accept</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <Toggle on={settings.ocrAutoCapture} onClick={() => void updateSettings({ ocrAutoCapture: !settings.ocrAutoCapture })} />
+          <Toggle on={settings.ocrAutoCapture} disabled={isBeta} onClick={() => void updateSettings({ ocrAutoCapture: !settings.ocrAutoCapture })} />
           <span style={{ fontFamily: F.body, fontSize: 12, color: C.dim }}>
-            Read the contract screen automatically when you accept one
+            {isBeta && 'Always on in the beta. '}Read the contract screen automatically when you accept one
           </span>
         </div>
       </div>

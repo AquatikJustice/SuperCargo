@@ -65,10 +65,10 @@ export function loadSettings(): AppSettings {
   return { ...readJson<AppSettings>(SETTINGS_FILE, DEFAULT_SETTINGS), ...forcedSettings() }
 }
 
-// old installs saved tesseract; betas always upload
+// old installs saved tesseract; betas exist to test capture
 export function forcedSettings(): Partial<AppSettings> {
   const beta = app.getVersion().includes('-')
-  return { ocrEngine: 'cargocr', ...(beta ? { shareUsageStats: true, contributeTrainingData: true } : {}) }
+  return { ocrEngine: 'cargocr', ...(beta ? { ocrAutoCapture: true, shareUsageStats: true, contributeTrainingData: true } : {}) }
 }
 
 export function saveSettings(settings: AppSettings): void {
