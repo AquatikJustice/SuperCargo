@@ -404,7 +404,7 @@ export default function CaptureModal(): React.ReactElement | null {
               ADJUST CAPTURE AREA
             </div>
             <div style={{ fontFamily: F.body, fontSize: 12, color: C.dim, marginBottom: 14, lineHeight: 1.5 }}>
-              Drag the box over the contract panel, then hit DONE.
+              Drag the box over the whole contract panel, Reward line included, then hit DONE.
             </div>
             <OcrCalibrator />
           </div>
@@ -530,8 +530,16 @@ export default function CaptureModal(): React.ReactElement | null {
                     ~ read {fmt(ocrResult.reward)} aUEC
                   </div>
                 ) : tab === 'ocr' && hasOcr ? (
-                  <div style={{ fontFamily: F.mono, fontSize: 10, color: C.faint, marginTop: 3 }}>
-                    not captured, enter it above
+                  <div style={{ fontFamily: F.body, fontSize: 11, color: C.amber, marginTop: 4, lineHeight: 1.4 }}>
+                    Not captured, enter it above. If this happens every time, your capture box may be
+                    cutting off the Reward line.{' '}
+                    <span
+                      role="button"
+                      onClick={() => setCalibrating(true)}
+                      style={{ color: C.text, textDecoration: 'underline', cursor: 'pointer' }}
+                    >
+                      Adjust capture area
+                    </span>
                   </div>
                 ) : null}
               </div>
