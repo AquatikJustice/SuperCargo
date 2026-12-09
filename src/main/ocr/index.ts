@@ -12,21 +12,28 @@ import { stashPending, commitSample, readPending, sampleCount, type SampleLabel 
 
 let activeEngine: OcrEngine | null = null
 let idle: ReturnType<typeof setTimeout> | undefined
+let reading = 0
+const retired: OcrEngine[] = []
 
 // a warm cargocr engine holds up to ~3 GB
 const IDLE_MS = 5 * 60_000
 
+// a read in flight still needs its sessions
+function disposeRetired(): void {
+  if (!reading) for (const e of retired.splice(0)) void e.dispose()
+}
+
 export function releaseEngine(): void {
-  const engine = activeEngine
+  if (activeEngine) retired.push(activeEngine)
   activeEngine = null
-  void engine?.dispose()
+  disposeRetired()
 }
 
 function engineFor({ ocrEngine: id, ocrLowMemory }: AppSettings): OcrEngine {
   clearTimeout(idle)
   idle = setTimeout(releaseEngine, IDLE_MS)
   if (activeEngine && activeEngine.id === id) return activeEngine
-  if (activeEngine) void activeEngine.dispose()
+  releaseEngine()
   activeEngine = id === 'cargocr' ? new CargOcrEngine(ocrLowMemory) : id === 'onnx' ? new OnnxEngine(ocrLowMemory) : new TesseractEngine()
   return activeEngine
 }
@@ -58,11 +65,20 @@ export async function capturePreview(settings: AppSettings): Promise<string | nu
   return img ? toPreviewDataUrl(img) : null
 }
 
+type AroundCapture = <T>(fn: () => Promise<T>) => Promise<T>
+
 // aroundCapture lets the caller hide its own windows for just the screenshot, not the whole OCR
-export async function runOcr(
-  settings: AppSettings,
-  aroundCapture: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn()
-): Promise<OcrResult> {
+export async function runOcr(settings: AppSettings, aroundCapture: AroundCapture = (fn) => fn()): Promise<OcrResult> {
+  reading++
+  try {
+    return await readScreen(settings, aroundCapture)
+  } finally {
+    reading--
+    disposeRetired()
+  }
+}
+
+async function readScreen(settings: AppSettings, aroundCapture: AroundCapture): Promise<OcrResult> {
   const engine = engineFor(settings)
   const base: OcrResult = { ok: false, engine: engine.id, ms: 0, confidence: 0, rawText: '', objectives: [] }
 
