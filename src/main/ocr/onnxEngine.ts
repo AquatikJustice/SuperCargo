@@ -27,12 +27,13 @@ interface OrtModule {
 }
 export const loadOrt = async (): Promise<OrtModule> => (await import('onnxruntime-node')) as unknown as OrtModule
 
-export async function createSession(file: string): Promise<OrtSession> {
+export async function createSession(file: string, lowMemory: boolean): Promise<OrtSession> {
   const ort = await loadOrt()
   const create = ort.InferenceSession?.create ?? ort.default?.InferenceSession?.create
   if (!create) throw new Error('onnxruntime-node missing InferenceSession.create')
   // electron's linux allocator aborts on ort's 1 GiB+ blocks
-  return create(file, process.platform === 'linux' ? { enableCpuMemArena: false, enableMemPattern: false } : {})
+  if (process.platform === 'linux') return create(file, { enableCpuMemArena: false, enableMemPattern: false })
+  return create(file, lowMemory ? { enableCpuMemArena: false } : {})
 }
 
 export class OnnxEngine implements OcrEngine {
@@ -43,6 +44,8 @@ export class OnnxEngine implements OcrEngine {
   private chars: string[] | null = null
   private loading: Promise<boolean> | null = null
   private loadFailed = false
+
+  constructor(private lowMemory = false) {}
 
   private modelDir(): string {
     return path.join(app.getPath('userData'), 'ocr-model')
@@ -76,7 +79,7 @@ export class OnnxEngine implements OcrEngine {
         if (!fs.existsSync(this.modelPath()) || !fs.existsSync(this.charsetPath())) {
           throw new Error('model.onnx / charset.json not found in ocr-model/')
         }
-        this.session = await createSession(this.modelPath())
+        this.session = await createSession(this.modelPath(), this.lowMemory)
         this.chars = JSON.parse(fs.readFileSync(this.charsetPath(), 'utf8')).chars
         return true
       } catch (e) {

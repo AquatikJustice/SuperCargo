@@ -138,6 +138,7 @@ const api = {
     ipcRenderer.send(IPC.telemetryBoxReport, report),
 
   getAppVersion: (): Promise<string> => ipcRenderer.invoke(IPC.appVersion),
+  platform: process.platform,
   checkForUpdates: (): Promise<boolean> => ipcRenderer.invoke(IPC.updaterCheck),
   quitAndInstall: (): Promise<boolean> => ipcRenderer.invoke(IPC.updaterQuitAndInstall),
 

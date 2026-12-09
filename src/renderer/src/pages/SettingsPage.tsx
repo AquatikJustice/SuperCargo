@@ -457,6 +457,15 @@ export default function SettingsPage(): React.ReactElement {
           <span style={{ fontFamily: F.mono, fontSize: 13, color: C.body }}>{settings.ocrCaptureDelay.toFixed(1)} s</span>
         </div>
       </div>
+      {window.supercargo.platform !== 'linux' && (
+        <div style={rowStyle}>
+          <span style={keyStyle}>Low memory mode</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <Toggle on={settings.ocrLowMemory} onClick={() => void updateSettings({ ocrLowMemory: !settings.ocrLowMemory })} />
+            <span style={{ fontFamily: F.body, fontSize: 12, color: C.dim }}>Uses about 3 GB less RAM. Reads are a little slower.</span>
+          </div>
+        </div>
+      )}
 
       <Section title="CONTRIBUTE TRAINING DATA" />
       <div style={rowStyle}>

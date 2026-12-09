@@ -134,6 +134,8 @@ export interface AppSettings {
   spaceDeliveryPiles: boolean
 
   ocrCaptureDelay: number
+  /** onnxruntime arena off: ~3 GB less held, slower reads */
+  ocrLowMemory: boolean
   ocrAutoCapture: boolean
   /** 'window' = grab just the Star Citizen window; 'display' = whole screen (hides our windows for the shot) */
   ocrCaptureTarget: 'window' | 'display'

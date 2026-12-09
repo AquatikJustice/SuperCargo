@@ -29,6 +29,8 @@ export class LineDetector {
   private session: OrtSession | null = null
   private loadFailed = false
 
+  constructor(private lowMemory = false) {}
+
   private modelPath(): string {
     return path.join(app.getPath('userData'), 'ocr-model', 'det.onnx')
   }
@@ -41,7 +43,7 @@ export class LineDetector {
     if (this.session) return true
     if (this.loadFailed || !fs.existsSync(this.modelPath())) return false
     try {
-      this.session = await createSession(this.modelPath())
+      this.session = await createSession(this.modelPath(), this.lowMemory)
       return true
     } catch (e) {
       this.loadFailed = true

@@ -13,26 +13,26 @@ import { stashPending, commitSample, readPending, sampleCount, type SampleLabel 
 let activeEngine: OcrEngine | null = null
 let idle: ReturnType<typeof setTimeout> | undefined
 
-// a warm worker holds ~90 MB and restarts in ~150 ms
+// a warm cargocr engine holds up to ~3 GB
 const IDLE_MS = 5 * 60_000
 
-function release(): void {
+export function releaseEngine(): void {
   const engine = activeEngine
   activeEngine = null
   void engine?.dispose()
 }
 
-function engineFor(id: string): OcrEngine {
+function engineFor({ ocrEngine: id, ocrLowMemory }: AppSettings): OcrEngine {
   clearTimeout(idle)
-  idle = setTimeout(release, IDLE_MS)
+  idle = setTimeout(releaseEngine, IDLE_MS)
   if (activeEngine && activeEngine.id === id) return activeEngine
   if (activeEngine) void activeEngine.dispose()
-  activeEngine = id === 'cargocr' ? new CargOcrEngine() : id === 'onnx' ? new OnnxEngine() : new TesseractEngine()
+  activeEngine = id === 'cargocr' ? new CargOcrEngine(ocrLowMemory) : id === 'onnx' ? new OnnxEngine(ocrLowMemory) : new TesseractEngine()
   return activeEngine
 }
 
 export async function engineInfo(settings: AppSettings): Promise<OcrEngineInfo> {
-  const engine = engineFor(settings.ocrEngine)
+  const engine = engineFor(settings)
   const [available, assetsReady] = await Promise.all([
     engine.isAvailable(),
     engine.assetsReady()
@@ -63,7 +63,7 @@ export async function runOcr(
   settings: AppSettings,
   aroundCapture: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn()
 ): Promise<OcrResult> {
-  const engine = engineFor(settings.ocrEngine)
+  const engine = engineFor(settings)
   const base: OcrResult = { ok: false, engine: engine.id, ms: 0, confidence: 0, rawText: '', objectives: [] }
 
   // window capture excludes overlapping windows so it needs no hiding; falls back to display capture otherwise

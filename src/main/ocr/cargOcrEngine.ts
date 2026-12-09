@@ -9,8 +9,13 @@ export class CargOcrEngine implements OcrEngine {
   readonly id = 'cargocr'
   readonly label = 'CargOCR'
 
-  private detector = new LineDetector()
-  private recognizer = new OnnxEngine()
+  private detector: LineDetector
+  private recognizer: OnnxEngine
+
+  constructor(lowMemory = false) {
+    this.detector = new LineDetector(lowMemory)
+    this.recognizer = new OnnxEngine(lowMemory)
+  }
 
   async isAvailable(): Promise<boolean> {
     return this.recognizer.isAvailable()

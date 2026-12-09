@@ -12,7 +12,7 @@ import { seedCacheIfNeeded, refreshFromRepo } from './dataSync'
 import { scanSessionLog } from './scanLog'
 import { randomUUID } from 'node:crypto'
 import { listDisplays } from './capture'
-import { engineInfo, capturePreview, runOcr, saveSample } from './ocr'
+import { engineInfo, capturePreview, runOcr, saveSample, releaseEngine } from './ocr'
 import { seedOcrModelIfNeeded } from './ocr/ocrAssets'
 import { prunePending } from './ocr/samples'
 import * as contractData from './contractData'
@@ -554,6 +554,9 @@ function registerIpc(): void {
     }
     if (patch.ocrHotkey !== undefined && patch.ocrHotkey !== prev.ocrHotkey) {
       registerHotkey()
+    }
+    if (patch.ocrLowMemory !== undefined && patch.ocrLowMemory !== prev.ocrLowMemory) {
+      releaseEngine()
     }
     if (
       (patch.gameLogPath !== undefined && patch.gameLogPath !== prev.gameLogPath) ||

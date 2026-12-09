@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   installedModules: {},
   spaceDeliveryPiles: false,
   ocrCaptureDelay: 3,
+  ocrLowMemory: false,
   ocrAutoCapture: false,
   ocrCaptureTarget: 'window',
   ocrEngine: 'cargocr',
