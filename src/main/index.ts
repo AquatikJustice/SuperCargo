@@ -2,13 +2,14 @@ import { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, sc
 import * as path from 'node:path'
 import * as fs from 'node:fs'
 import { IPC } from '@shared/channels'
-import type { AppSettings, ManifestDoc, HistoryDoc, OcrEditTally, OcrResult, OcrWaitState, BoxSizeReport, CrewSnapshot, CrewMember, CrewMirror, DataSyncResult } from '@shared/types'
+import type { AppSettings, AppMessage, ManifestDoc, HistoryDoc, OcrEditTally, OcrResult, OcrWaitState, BoxSizeReport, CrewSnapshot, CrewMember, CrewMirror, DataSyncResult } from '@shared/types'
 import { loadSettings, saveSettings, forcedSettings, loadManifest, saveManifest, loadHistory, saveHistory, loadWindowState, saveWindowState } from './store'
 import { detectInstalls, orderChannels, channelFromPath } from './installDetect'
 import { LogWatcher } from './logWatcher'
 import { initUpdater, checkForUpdates, quitAndInstall } from './updater'
 import { loadCachedRoster, loadCachedLocations, loadCachedCommodities, loadCachedGridFaces, loadCachedContractOverrides, workingTreeData } from './uex'
 import { seedCacheIfNeeded, refreshFromRepo } from './dataSync'
+import { loadCachedMessages, refreshMessages, messagesFor, publishedIds, type Install } from './messages'
 import { scanSessionLog } from './scanLog'
 import { randomUUID } from 'node:crypto'
 import { listDisplays } from './capture'
@@ -248,6 +249,41 @@ function pushRosters(): void {
   if (commodities) broadcast(IPC.evtCommodities, commodities)
   const gridFaces = loadCachedGridFaces()
   if (gridFaces) broadcast(IPC.evtGridFaces, gridFaces)
+}
+
+function install(): Install {
+  return {
+    clientId: settings.telemetryClientId,
+    version: app.getVersion(),
+    app: app.getName(),
+    exe: path.basename(process.execPath).replace(/\.exe$/i, ''),
+    platform: process.platform,
+    screen: usageStats.primaryRes(),
+    gameRes: settings.ocrGameRes ?? '',
+    ships: usageStats.completedShips(loadHistory().entries),
+    engine: settings.ocrEngine,
+    settings
+  }
+}
+
+function currentMessages(): AppMessage[] {
+  return messagesFor(install(), settings.readMessages)
+}
+
+function pushMessages(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.evtMessages, currentMessages())
+}
+
+async function syncMessages(): Promise<void> {
+  if (!(await refreshMessages())) return
+  // forget messages that were taken down
+  const ids = publishedIds()
+  const read = settings.readMessages.filter((id) => ids.includes(id))
+  if (read.length !== settings.readMessages.length) {
+    settings = { ...settings, readMessages: read }
+    saveSettings(settings)
+  }
+  pushMessages()
 }
 
 let dataSyncing: Promise<DataSyncResult> | null = null
@@ -742,6 +778,15 @@ function registerIpc(): void {
   )
 
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
+
+  ipcMain.handle(IPC.messagesGet, () => currentMessages())
+  ipcMain.handle(IPC.messageRead, (_e, id: string) => {
+    if (typeof id === 'string' && !settings.readMessages.includes(id)) {
+      settings = { ...settings, readMessages: [...settings.readMessages, id] }
+      saveSettings(settings)
+    }
+    pushMessages()
+  })
   ipcMain.handle(IPC.updaterCheck, async () => {
     await checkForUpdates()
     return true
@@ -764,6 +809,7 @@ if (!gotLock) {
   })
 
   app.whenReady().then(() => {
+    loadCachedMessages()
     registerIpc()
     autoDetectLogPath()
     createWindow()
@@ -798,8 +844,12 @@ if (!gotLock) {
     pushRosters()
     watchGridFacesDev()
     void syncData()
+    void syncMessages()
     // new ships land mid-session, no relaunch
-    setInterval(() => void syncData(), 1000 * 60 * 15)
+    setInterval(() => {
+      void syncData()
+      void syncMessages()
+    }, 1000 * 60 * 15)
 
     initUpdater(() => mainWindow)
     if (app.isPackaged) {

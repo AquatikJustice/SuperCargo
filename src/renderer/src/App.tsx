@@ -13,6 +13,7 @@ import ScanReviewModal from './components/ScanReviewModal'
 import CompactWindowApp from './components/CompactWindowApp'
 import Onboarding from './components/Onboarding'
 import UpdateBanner from './components/UpdateBanner'
+import MessageBanner from './components/MessageBanner'
 import Toast from './components/Toast'
 
 // overlay window loads this bundle at #compact
@@ -75,6 +76,7 @@ function MainApp(): React.ReactElement {
     >
       <TopBar />
       <UpdateBanner />
+      <MessageBanner />
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
         {!ready ? (
           <Loading />

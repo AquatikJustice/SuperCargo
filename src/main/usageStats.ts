@@ -15,7 +15,7 @@ export function completedShips(entries: HistoryEntry[]): string[] {
   return [...ships]
 }
 
-function primaryRes(): string {
+export function primaryRes(): string {
   const d = screen.getPrimaryDisplay()
   const s = d.scaleFactor || 1
   return `${Math.round(d.size.width * s)}x${Math.round(d.size.height * s)}`

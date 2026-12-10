@@ -54,6 +54,9 @@ export const IPC = {
 
   appVersion: 'app:version',
 
+  messagesGet: 'messages:get',
+  messageRead: 'messages:read',
+
   // push events (main -> renderer)
   evtWatcherStatus: 'evt:watcher:status',
   evtContractAccepted: 'evt:contract:accepted',
@@ -62,6 +65,7 @@ export const IPC = {
   evtContractPaid: 'evt:contract:paid',
   evtContractShare: 'evt:contract:share',
   evtUpdate: 'evt:update',
+  evtMessages: 'evt:messages',
   evtOpenCapture: 'evt:openCapture',
   evtShips: 'evt:ships',
   evtLocations: 'evt:locations',

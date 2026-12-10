@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { IPC } from '@shared/channels'
 import type {
   AppSettings,
+  AppMessage,
   ManifestDoc,
   HistoryDoc,
   WatcherStatus,
@@ -138,6 +139,9 @@ const api = {
     ipcRenderer.send(IPC.telemetryBoxReport, report),
 
   getAppVersion: (): Promise<string> => ipcRenderer.invoke(IPC.appVersion),
+  getMessages: (): Promise<AppMessage[]> => ipcRenderer.invoke(IPC.messagesGet),
+  readMessage: (id: string): Promise<void> => ipcRenderer.invoke(IPC.messageRead, id),
+  onMessages: (cb: (messages: AppMessage[]) => void): Unsubscribe => on(IPC.evtMessages, cb),
   platform: process.platform,
   checkForUpdates: (): Promise<boolean> => ipcRenderer.invoke(IPC.updaterCheck),
   quitAndInstall: (): Promise<boolean> => ipcRenderer.invoke(IPC.updaterQuitAndInstall),
