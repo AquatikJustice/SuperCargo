@@ -46,29 +46,49 @@ static void EnsureDevice() {
   device = inspectable.as<wdx::Direct3D11::IDirect3DDevice>();
 }
 
+// an unclosed pool keeps the device alive
+struct Open {
+  wgc::Direct3D11CaptureFramePool pool{nullptr};
+  wgc::GraphicsCaptureSession session{nullptr};
+  winrt::event_token token{};
+  HANDLE arrived = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+
+  void Close() {
+    if (pool && token.value) pool.FrameArrived(token);
+    token = {};
+    if (pool) pool.Close();
+    if (session) session.Close();
+    pool = nullptr;
+    session = nullptr;
+  }
+
+  ~Open() {
+    try {
+      Close();
+    } catch (...) {
+    }
+    CloseHandle(arrived);
+  }
+};
+
 static void Grab(Job* job) {
   EnsureDevice();
   auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
   wgc::GraphicsCaptureItem item{nullptr};
   winrt::check_hresult(interop->CreateForWindow(job->hwnd, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item)));
 
-  auto pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(device, wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, item.Size());
-  auto session = pool.CreateCaptureSession(item);
-  session.IsCursorCaptureEnabled(false);
-  session.IsBorderRequired(false);
-
-  HANDLE arrived = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-  auto token = pool.FrameArrived([arrived](auto&&, auto&&) { SetEvent(arrived); });
-  session.StartCapture();
+  Open open;
+  open.pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(device, wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, item.Size());
+  open.session = open.pool.CreateCaptureSession(item);
+  open.session.IsCursorCaptureEnabled(false);
+  open.session.IsBorderRequired(false);
+  HANDLE arrived = open.arrived;
+  open.token = open.pool.FrameArrived([arrived](auto&&, auto&&) { SetEvent(arrived); });
+  open.session.StartCapture();
   bool got = WaitForSingleObject(arrived, 1000) == WAIT_OBJECT_0;
-  pool.FrameArrived(token);
-  CloseHandle(arrived);
 
-  // an unclosed pool keeps the device alive
-  auto frame = got ? pool.TryGetNextFrame() : nullptr;
+  auto frame = got ? open.pool.TryGetNextFrame() : nullptr;
   if (!frame) {
-    pool.Close();
-    session.Close();
     job->error = "no frame";
     return;
   }
@@ -96,8 +116,7 @@ static void Grab(Job* job) {
   D3D11_BOX box{0, 0, 0, w, h, 1};
   ctx->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, texture.get(), 0, &box);
   frame.Close();
-  pool.Close();
-  session.Close();
+  open.Close();
 
   D3D11_MAPPED_SUBRESOURCE mapped{};
   winrt::check_hresult(ctx->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped));
@@ -120,13 +139,14 @@ static void Execute(napi_env, void* data) {
     Grab(job);
   } catch (const winrt::hresult_error& e) {
     job->error = winrt::to_string(e.message());
-    if (e.code() == DXGI_ERROR_DEVICE_REMOVED || e.code() == DXGI_ERROR_DEVICE_RESET) {
-      device = nullptr;
-      ctx = nullptr;
-      d3d = nullptr;
-    }
   } catch (...) {
     job->error = "capture failed";
+  }
+  // a gpu reset or driver crash kills the cached device
+  if (!job->error.empty() && d3d && d3d->GetDeviceRemovedReason() != S_OK) {
+    device = nullptr;
+    ctx = nullptr;
+    d3d = nullptr;
   }
 }
 
