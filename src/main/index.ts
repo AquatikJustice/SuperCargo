@@ -255,7 +255,6 @@ function install(): Install {
   return {
     clientId: settings.telemetryClientId,
     version: app.getVersion(),
-    app: app.getName(),
     exe: path.basename(process.execPath).replace(/\.exe$/i, ''),
     platform: process.platform,
     screen: usageStats.primaryRes(),

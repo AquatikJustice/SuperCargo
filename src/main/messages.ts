@@ -23,7 +23,6 @@ interface Published extends AppMessage {
 export interface Install {
   clientId: string
   version: string
-  app: string
   exe: string
   platform: string
   screen: string
@@ -145,6 +144,8 @@ function glob(pattern: string, value: string): boolean {
 }
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+// "SuperCargo Beta.exe" on windows is supercargo-beta on linux
+const build = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, '-')
 
 function matches(m: Published, who: Install, now: number): boolean {
   if (m.from && Date.parse(m.from) > now) return false
@@ -155,8 +156,8 @@ function matches(m: Published, who: Install, now: number): boolean {
   const device = crypto.createHash('sha256').update(`${m.id}:${who.clientId}`, 'utf8').digest('hex').slice(0, 16)
   if (t.devices && !t.devices.some((d) => same(d, device))) return false
   if (t.versions && !t.versions.some((p) => glob(p, who.version))) return false
-  // forks can share the package name, the exe name tells them apart
-  if (t.apps && !t.apps.some((a) => same(a, who.app) || same(a, who.exe))) return false
+  // forks keep the package name, only the exe name tells them apart
+  if (t.apps && !t.apps.some((a) => build(a) === build(who.exe))) return false
   if (t.platforms && !t.platforms.some((p) => same(p, who.platform))) return false
   if (t.screens && !t.screens.some((s) => same(s, who.screen))) return false
   if (t.gameRes && !t.gameRes.some((s) => same(s, who.gameRes))) return false
