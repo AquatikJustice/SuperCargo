@@ -35,3 +35,4 @@ scripts/train/auto/runs/
 .scunpacked-cache/
 
 *~lock~
+native/wgc/build/

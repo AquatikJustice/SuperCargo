@@ -1,8 +1,35 @@
 // screen capture for OCR
 
-import { desktopCapturer, screen, nativeImage } from 'electron'
+import * as path from 'node:path'
+import { app, desktopCapturer, screen, nativeImage } from 'electron'
 import type { NativeImage } from 'electron'
 import type { CropRect, DisplayInfo } from '@shared/types'
+
+interface Wgc {
+  supported(): boolean
+  windows(): { hwnd: number; title: string; width: number; height: number }[]
+  capture(hwnd: number): Promise<{ width: number; height: number; data: Buffer }>
+}
+
+let wgc: Wgc | null | undefined
+
+// electron's window capture leaks a gpu device per call on windows 11
+function loadWgc(): Wgc | null {
+  if (wgc !== undefined) return wgc
+  wgc = null
+  if (process.platform !== 'win32') return wgc
+  const file = app.isPackaged
+    ? path.join(process.resourcesPath, 'wgc.node')
+    : path.join(app.getAppPath(), 'native', 'wgc', 'build', 'Release', 'wgc.node')
+  try {
+    const mod = { exports: {} as Wgc }
+    process.dlopen(mod, file)
+    if (mod.exports.supported()) wgc = mod.exports
+  } catch (e) {
+    console.error('[capture] native window capture unavailable:', e)
+  }
+  return wgc
+}
 
 // numeric display id gets reassigned across a reboot, key on position+resolution instead
 function displayKey(d: Electron.Display): string {
@@ -55,6 +82,9 @@ export async function captureGameWindow(): Promise<NativeImage | null> {
   const width = Math.max(...displays.map((d) => d.size.width * (d.scaleFactor || 1)))
   const height = Math.max(...displays.map((d) => d.size.height * (d.scaleFactor || 1)))
 
+  const native = loadWgc()
+  if (native) return captureNative(native, width, height)
+
   const sources = await desktopCapturer.getSources({
     types: ['window'],
     thumbnailSize: { width: Math.round(width), height: Math.round(height) }
@@ -68,6 +98,25 @@ export async function captureGameWindow(): Promise<NativeImage | null> {
     return sb.width * sb.height > sa.width * sa.height ? b : a
   }).thumbnail
   return isMostlyBlack(img) ? null : img
+}
+
+async function captureNative(native: Wgc, boxWidth: number, boxHeight: number): Promise<NativeImage | null> {
+  const matches = native.windows().filter((w) => GAME_WINDOW.test(w.title))
+  if (!matches.length) return null
+  const game = matches.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a))
+  let shot
+  try {
+    shot = await native.capture(game.hwnd)
+  } catch (e) {
+    console.error('[capture] native window capture failed:', e)
+    return null
+  }
+  const img = nativeImage.createFromBitmap(shot.data, { width: shot.width, height: shot.height })
+  // same fit as electron's thumbnails, keeps saved crops valid
+  const k = Math.min(boxWidth / shot.width, boxHeight / shot.height)
+  const fitted =
+    k === 1 ? img : img.resize({ width: Math.round(shot.width * k), height: Math.round(shot.height * k), quality: 'best' })
+  return isMostlyBlack(fitted) ? null : fitted
 }
 
 export async function captureDisplay(displayId: string): Promise<NativeImage | null> {

@@ -11,9 +11,10 @@
     "url": "https://github.com/AquatikJustice/SuperCargo.git"
   },
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "npm run native && electron-vite dev",
     "start": "electron-vite preview",
     "build": "electron-vite build",
+    "native": "node scripts/build-native.mjs",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
@@ -25,12 +26,12 @@
     "data:check": "node scripts/check-data.mjs",
     "data:fix": "node scripts/check-data.mjs --fix",
     "markup": "vite --config tools/grid-markup/vite.config.ts",
-    "dist": "electron-vite build && electron-builder --win --publish never",
-    "dist:dir": "electron-vite build && electron-builder --win --dir",
+    "dist": "npm run native && electron-vite build && electron-builder --win --publish never",
+    "dist:dir": "npm run native && electron-vite build && electron-builder --win --dir",
     "dist:linux": "electron-vite build && electron-builder --linux --publish never",
-    "publish": "electron-vite build && electron-builder --win --publish always",
+    "publish": "npm run native && electron-vite build && electron-builder --win --publish always",
     "publish:linux": "electron-vite build && electron-builder --linux --publish always",
-    "dist:beta": "electron-vite build && electron-builder --win --publish never -c electron-builder.beta.yml",
+    "dist:beta": "npm run native && electron-vite build && electron-builder --win --publish never -c electron-builder.beta.yml",
     "dist:beta:linux": "electron-vite build && electron-builder --linux --publish never -c electron-builder.beta.yml"
   },
   "dependencies": {
@@ -57,6 +58,7 @@
     "electron": "^33.3.1",
     "electron-builder": "^25.1.8",
     "electron-vite": "^2.3.0",
+    "node-gyp": "^12.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "three": "^0.169.0",

@@ -67,6 +67,10 @@ publish:
   releaseType: draft
 
 win:
+  # native window capture, see native/wgc
+  extraResources:
+    - from: native/wgc/build/Release/wgc.node
+      to: wgc.node
   target:
     - target: nsis
       arch:
