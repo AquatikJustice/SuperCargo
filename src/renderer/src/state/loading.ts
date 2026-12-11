@@ -436,11 +436,18 @@ export function buildLoadEvents(
   }
   for (const arr of pool.values()) arr.sort((a, b) => b.size - a.size)
   const aboard = new Map<string, Set<string>>()
-  // load by scu, biggest first; a stale breakdown must never drop cargo (release mirrors this)
-  const take = (objId: string, scu: number): PackBox[] => {
+  // the boxes the route planned, then by scu biggest first; a stale breakdown must never drop cargo (release mirrors this)
+  const take = (objId: string, scu: number, sizes: number[] = []): PackBox[] => {
     const have = aboard.get(objId) ?? new Set<string>()
     const got: PackBox[] = []
     let acc = 0
+    for (const z of sizes) {
+      const b = (pool.get(objId) ?? []).find((x) => x.size === z && !have.has(x.id))
+      if (!b) continue
+      have.add(b.id)
+      got.push(b)
+      acc += b.size
+    }
     for (const b of pool.get(objId) ?? []) {
       if (have.has(b.id) || acc >= scu) continue
       have.add(b.id)
@@ -450,11 +457,18 @@ export function buildLoadEvents(
     aboard.set(objId, have)
     return got
   }
-  const release = (objId: string, scu: number): string[] => {
+  const release = (objId: string, scu: number, sizes: number[] = []): string[] => {
     const have = aboard.get(objId)
     if (!have) return []
     const gone: string[] = []
     let acc = 0
+    for (const z of sizes) {
+      const b = (pool.get(objId) ?? []).find((x) => x.size === z && have.has(x.id))
+      if (!b) continue
+      have.delete(b.id)
+      gone.push(b.id)
+      acc += b.size
+    }
     for (const b of pool.get(objId) ?? []) {
       if (!have.has(b.id) || acc >= scu) continue
       have.delete(b.id)
@@ -482,9 +496,9 @@ export function buildLoadEvents(
   if (!loadSteps.length && preload.length) return [{ load: preload, drop: [] }]
   for (let i = 0; i < loadSteps.length; i++) {
     const s = loadSteps[i]
-    const load = s.kind === 'load' ? s.lines.flatMap((l) => take(l.objectiveId, l.scu)) : []
+    const load = s.kind === 'load' ? s.lines.flatMap((l) => take(l.objectiveId, l.scu, l.loadBoxes)) : []
     events.push({ load: i === 0 ? [...preload, ...load] : load, drop: pendingDrop })
-    pendingDrop = s.kind === 'drop' ? s.lines.flatMap((l) => release(l.objectiveId, l.scu)) : []
+    pendingDrop = s.kind === 'drop' ? s.lines.flatMap((l) => release(l.objectiveId, l.scu, l.loadBoxes)) : []
   }
   return events
 }
