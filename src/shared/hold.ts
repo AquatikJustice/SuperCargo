@@ -371,8 +371,20 @@ function scanSpot(
   { const s = onTop(dims.w, dims.l); if (s) return s }
   if (canTurn) { const s = onTop(dims.l, dims.w); if (s) return s }
 
+  // either way round, whichever firstFit would reach first
+  const sooner = (a: Slot | null, b: Slot | null): Slot | null => {
+    if (!a || !b) return a ?? b
+    if (a.d !== b.d) return (deep ? a.d > b.d : a.d < b.d) ? a : b
+    const off = (t: Slot): number => (bay.wallHigh ? cHi - t.c - t.cw : t.c - cLo)
+    if (off(a) !== off(b)) return off(a) < off(b) ? a : b
+    return a.y <= b.y ? a : b
+  }
+
   // a small filler stays inside the block instead of opening fresh depth
-  if (dims.w * dims.l <= 4 && blockEnd > d0) { const s = firstFit(dims.w, dims.l, capped); if (s) return s }
+  if (dims.w * dims.l <= 4 && blockEnd > d0) {
+    const s = sooner(firstFit(dims.w, dims.l, capped), canTurn ? firstFit(dims.l, dims.w, capped) : null)
+    if (s) return s
+  }
 
   if (!canTurn) return firstFit(dims.w, dims.l, dHi)
 
