@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { C, F, GLOW } from '../theme'
 import { Btn } from './ui'
 import type { MergeProbe } from '../state/merge'
@@ -37,7 +37,7 @@ export default function MergeModal({
   later: boolean
   lines: MergeLine[]
   initial: string[]
-  probe: (ids: string[]) => MergeProbe | null
+  probe: (ids: string[]) => Promise<MergeProbe | null>
   onMerge: (ids: string[]) => void
   onClose: () => void
 }): React.ReactElement {
@@ -49,8 +49,26 @@ export default function MergeModal({
   }, [lines])
   const ids = lines.filter((l) => picked.has(l.objectiveId)).map((l) => l.objectiveId)
   const key = ids.join('|')
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const result = useMemo(() => (ids.length ? probe(ids) : null), [key])
+  const [result, setResult] = useState<MergeProbe | null>(null)
+  const [checking, setChecking] = useState(false)
+  useEffect(() => {
+    if (!ids.length) {
+      setResult(null)
+      setChecking(false)
+      return
+    }
+    let live = true
+    setChecking(true)
+    void probe(ids).then((r) => {
+      if (!live) return
+      setResult(r)
+      setChecking(false)
+    })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
   const set = (list: string[], on: boolean): void =>
     setPicked((p) => {
       const n = new Set(p)
@@ -63,15 +81,17 @@ export default function MergeModal({
   const stranded = !!result && result.feasible[0] && !result.feasible[1]
   const verdict = !ids.length
     ? { color: C.dim, text: initial.length ? 'Pick what to move.' : 'None of it has a spot on the grid at that visit.' }
-    : stranded
-      ? { color: C.red, text: "Part of the haul can't be routed if these move. Try fewer." }
-      : !result || !result.homeless.length
-        ? { color: C.green, text: 'Everything has a spot on the grid.' }
-        : homelessScu <= result.stash
-          ? { color: C.amber, text: `${result.homeless.length} ${result.homeless.length === 1 ? 'box rides' : 'boxes ride'} off grid (${homelessScu} SCU).` }
-          : { color: C.red, text: `${homelessScu} SCU has no spot on the grid${result.stash ? `, and off grid only takes ${result.stash} more` : ''}.` }
+    : checking
+      ? { color: C.dim, text: 'Checking the grid...' }
+      : stranded
+        ? { color: C.red, text: "Part of the haul can't be routed if these move. Try fewer." }
+        : !result || !result.homeless.length
+          ? { color: C.green, text: 'Everything has a spot on the grid.' }
+          : homelessScu <= result.stash
+            ? { color: C.amber, text: `${result.homeless.length} ${result.homeless.length === 1 ? 'box rides' : 'boxes ride'} off grid (${homelessScu} SCU).` }
+            : { color: C.red, text: `${homelessScu} SCU has no spot on the grid${result.stash ? `, and off grid only takes ${result.stash} more` : ''}.` }
   const longer = !!result && (result.stops[1] > result.stops[0] || result.trips[1] > result.trips[0])
-  const ok = ids.length > 0 && !stranded
+  const ok = ids.length > 0 && !checking && !stranded
 
   const box = (on: boolean, partial = false): React.ReactElement => (
     <span
@@ -114,7 +134,7 @@ export default function MergeModal({
 
         <div style={{ padding: '12px 18px', borderBottom: `1px solid ${C.lineSoft}`, display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ fontFamily: F.body, fontSize: 15, color: verdict.color }}>{verdict.text}</div>
-          {result && ids.length > 0 && (
+          {result && ids.length > 0 && !checking && (
             <div style={{ fontFamily: F.mono, fontSize: 13, color: longer ? C.amber : C.dim }}>
               Route: {result.stops[1]} stops, was {result.stops[0]}
               {result.trips[1] !== result.trips[0] ? `. Trips: ${result.trips[1]}, was ${result.trips[0]}` : ''}

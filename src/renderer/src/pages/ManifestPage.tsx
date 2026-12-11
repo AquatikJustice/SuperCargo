@@ -369,6 +369,7 @@ function ByDestination({
   const reorderStops = useStore((s) => s.reorderStops)
   const mergePickups = useStore((s) => s.mergePickups)
   const probeMerge = useStore((s) => s.probeMerge)
+  const planMerge = useStore((s) => s.planMerge)
   const splitPickups = useStore((s) => s.splitPickups)
   const notify = useStore((s) => s.notify)
   const [dragIdx, setDragIdx] = useState<number | null>(null)
@@ -391,23 +392,19 @@ function ByDestination({
   const canMerge = stops.some((a) => stops.some((b) => mergeOf(a, b)))
   const dragged = dragIdx !== null ? stops[dragIdx] : undefined
 
-  const probe = (m: MergePlan, ids: string[]): MergeProbe | null => probeMerge(m.node, m.at, [...ids, ...m.anchors])
+  const probe = (m: MergePlan, ids: string[]): Promise<MergeProbe | null> => probeMerge(m.node, m.at, ids, m.anchors)
   const commitMerge = (m: MergePlan, ids: string[]): void => {
     mergePickups(m.node, m.at, [...ids, ...m.anchors])
     notify(`Merged ${ids.length} ${ids.length === 1 ? 'pickup' : 'pickups'} into your ${m.later ? 'later' : 'earlier'} visit to ${m.name}.`)
   }
-  const startMerge = (m: MergePlan): void => {
+  const startMerge = async (m: MergePlan): Promise<void> => {
     const ids = m.lines.map((l) => l.objectiveId)
-    const full = probe(m, ids)
+    const r = await planMerge(m.node, m.at, ids, m.anchors)
+    // m.at indexes the plan it came from
+    if (!r || useStore.getState().route !== route) return
     // only a clean merge skips the ask
-    if (!full || (mergeFits(full) && full.stops[1] <= full.stops[0] && full.trips[1] <= full.trips[0])) return commitMerge(m, ids)
-    // preselect what seats, in card order
-    const fits: string[] = []
-    for (const id of ids) {
-      const r = probe(m, [...fits, id])
-      if (r && mergeFits(r)) fits.push(id)
-    }
-    setAsk({ plan: m, initial: fits })
+    if (!r.fits) return commitMerge(m, ids)
+    setAsk({ plan: m, initial: r.fits })
   }
   const endDrag = (): void => {
     setDragIdx(null)
@@ -456,7 +453,7 @@ function ByDestination({
           onDrop={(e) => {
             if (!dragged || (!merge && !reorder)) return
             e.preventDefault()
-            if (merge) startMerge(merge)
+            if (merge) void startMerge(merge)
             else reorderStops(dragged.steps ?? [], stop.steps ?? [])
             endDrag()
           }}
@@ -611,7 +608,6 @@ function ByDestination({
   )
 }
 
-const mergeFits = (r: MergeProbe): boolean => !r.homeless.length && (r.feasible[1] || !r.feasible[0])
 
 interface MergePlan {
   node: string

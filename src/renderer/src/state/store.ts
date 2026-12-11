@@ -46,11 +46,11 @@ import { resolveLogLocation } from '@shared/logLocation'
 import { commodityName } from '@shared/commodity'
 import { gridCapacity, gridsFor, loadableGrids, offGridFor, setGridFaces, type CargoGrid } from '@shared/cargoGrids'
 import { activeContracts, destinationsInOrder, toHistoryEntry } from './manifest'
-import { computeRoutePlan, mergeOrder, reseat, type RoutePlan } from './route'
-import type { RouteArgs } from './routeWorker'
+import { mergeOrder, reseat, type RoutePlan } from './route'
+import type { RouteArgs, WorkerAsk } from './routeWorker'
 import RouteWorker from './routeWorker?worker'
 import { reconcileLayout } from './layout'
-import { holdFit, type HoldFit, type MergeProbe } from './merge'
+import type { MergeAsk, MergePick, MergeProbe } from './merge'
 import type { LoadingStep } from './loading'
 import type { PackBox } from '@shared/packer'
 
@@ -382,7 +382,9 @@ interface StoreState {
   /** pin pickups to step `at`'s visit of nodeKey */
   mergePickups: (nodeKey: string, at: number, objectiveIds: string[]) => void
   /** what a merge would do to the grid and the route */
-  probeMerge: (nodeKey: string, at: number, objectiveIds: string[]) => MergeProbe | null
+  probeMerge: (nodeKey: string, at: number, ids: string[], anchors: string[]) => Promise<MergeProbe | null>
+  /** the whole merge if clean, else what seats */
+  planMerge: (nodeKey: string, at: number, ids: string[], anchors: string[]) => Promise<MergePick | null>
   splitPickups: (keys: string[]) => void
   setStartLocation: (loc: string) => void
   setBoxLoose: (key: string, loose: boolean, at?: string) => void
@@ -676,25 +678,51 @@ export const useStore = create<StoreState>((set, get, api) => {
       settings.spaceDeliveryPiles ? 1 : 0
     ]
   }
-  const fitOf = (plan: RoutePlan): HoldFit => {
-    const { contracts, order, settings, looseBoxes, storAlls } = get()
-    const crates = storAlls[settings.activeShip]
-    return holdFit(contracts, plan, order, holdGrids(), {
-      loose: looseBoxes,
-      fixtures: crates?.length ? fixtureMap(crates) : undefined,
-      gap: settings.spaceDeliveryPiles ? 1 : 0,
-      aboard: aboardNow(contracts.filter((c) => !c.pendingOcr))
-    })
+  const routeKeys = new WeakMap<RoutePlan, number>()
+  let routeKeyN = 0
+  const mergeAsk = (nodeKey: string, at: number, anchors: string[]): MergeAsk | null => {
+    const s = get()
+    if (!s.route) return null
+    let routeKey = routeKeys.get(s.route)
+    if (routeKey === undefined) routeKeys.set(s.route, (routeKey = ++routeKeyN))
+    const ship = s.settings.activeShip
+    const crates = s.storAlls[ship]
+    const pad = offGridFor(ship)
+    const scuOf = new Map<string, number>()
+    for (const c of s.contracts) for (const o of c.objectives) boxList(o.boxes).forEach((z, i) => scuOf.set(`${o.id}#${i}`, z))
+    const stashed = s.looseBoxes.reduce((a, k) => a + (scuOf.get(k) ?? 0), 0)
+    return {
+      route: s.route,
+      routeKey,
+      stopOrder: s.stopOrder,
+      pins: s.visitPins,
+      nodeKey,
+      at,
+      anchors,
+      args: routeArgs(s, s.stopOrder, s.visitPins),
+      fit: {
+        contracts: s.contracts,
+        order: s.order,
+        grids: holdGrids(),
+        opts: {
+          loose: s.looseBoxes,
+          fixtures: crates?.length ? fixtureMap(crates) : undefined,
+          gap: s.settings.spaceDeliveryPiles ? 1 : 0,
+          aboard: aboardNow(s.contracts.filter((c) => !c.pendingOcr))
+        }
+      },
+      stash: pad ? Math.max(0, pad.w * pad.l * pad.h - stashed) : 0
+    }
   }
-  let baseFit: { route: RoutePlan; fit: HoldFit } | null = null
   const mergeEdit = (nodeKey: string, at: number, objectiveIds: string[]): ReturnType<typeof mergeOrder> => {
     const { route, stopOrder, visitPins } = get()
     return route ? mergeOrder(route, stopOrder, visitPins, nodeKey, at, objectiveIds) : null
   }
-  // ~1s solves stay off the ui thread
+  // solves and merge checks stay off the ui thread
   let routeWorker: Worker | null = null
   let routeSeq = 0
-  const solveRoute = (id: number, args: RouteArgs): Promise<RoutePlan | null> =>
+  let askSeq = 0
+  const askWorker = <T>(make: (id: number) => WorkerAsk): Promise<T> =>
     new Promise((resolve, reject) => {
       let worker: Worker
       try {
@@ -702,15 +730,16 @@ export const useStore = create<StoreState>((set, get, api) => {
       } catch (e) {
         return reject(e)
       }
+      const id = ++askSeq
       const done = (): void => {
         worker.removeEventListener('message', onMessage)
         worker.removeEventListener('error', onError)
       }
-      const onMessage = (e: MessageEvent<{ id: number; plan?: RoutePlan | null; error?: string }>): void => {
+      const onMessage = (e: MessageEvent<{ id: number; result?: T; error?: string }>): void => {
         if (e.data.id !== id) return
         done()
         if (e.data.error !== undefined) reject(new Error(e.data.error))
-        else resolve(e.data.plan ?? null)
+        else resolve(e.data.result as T)
       }
       // a worker that never loads only says so here
       const onError = (e: ErrorEvent): void => {
@@ -720,7 +749,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       }
       worker.addEventListener('message', onMessage)
       worker.addEventListener('error', onError)
-      worker.postMessage({ id, args })
+      worker.postMessage(make(id))
     })
   const routeInputs = (s: StoreState): unknown[] => [
     s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(),
@@ -749,7 +778,8 @@ export const useStore = create<StoreState>((set, get, api) => {
     let plan: RoutePlan | null
     try {
       // seed (restore) pins order; else manual keeps, auto re-solves
-      plan = await solveRoute(id, routeArgs(asked, seed !== undefined ? seed : isRouteAuto ? undefined : stopOrder, visitPins))
+      const args = routeArgs(asked, seed !== undefined ? seed : isRouteAuto ? undefined : stopOrder, visitPins)
+      plan = await askWorker<RoutePlan | null>((ask) => ({ id: ask, args }))
     } catch (e) {
       console.error('[route] solve failed:', e instanceof Error ? e.message : e)
       return
@@ -2050,29 +2080,25 @@ export const useStore = create<StoreState>((set, get, api) => {
       scheduleReroute(stopOrder)
     },
 
-    probeMerge: (nodeKey, at, objectiveIds) => {
-      const route = get().route
-      const edit = mergeEdit(nodeKey, at, objectiveIds)
-      if (!route || !edit) return null
-      // merge modal reads probes synchronously
-      const plan = computeRoutePlan(...routeArgs(get(), edit.stopOrder, edit.pins))
-      if (!plan) return null
-      if (baseFit?.route !== route) baseFit = { route, fit: fitOf(route) }
-      const base = baseFit.fit
-      const next = fitOf(plan)
-      const homeless: Array<{ key: string; scu: number }> = []
-      for (const [key, scu] of next.homeless) if (!base.homeless.has(key)) homeless.push({ key, scu })
-      const { settings, looseBoxes, contracts } = get()
-      const pad = offGridFor(settings.activeShip)
-      const scuOf = new Map<string, number>()
-      for (const c of contracts) for (const o of c.objectives) boxList(o.boxes).forEach((s, i) => scuOf.set(`${o.id}#${i}`, s))
-      const stashed = looseBoxes.reduce((a, k) => a + (scuOf.get(k) ?? 0), 0)
-      return {
-        homeless,
-        stash: pad ? Math.max(0, pad.w * pad.l * pad.h - stashed) : 0,
-        stops: [base.stops, next.stops],
-        trips: [base.trips, next.trips],
-        feasible: [base.feasible, next.feasible]
+    probeMerge: async (nodeKey, at, ids, anchors) => {
+      const merge = mergeAsk(nodeKey, at, anchors)
+      if (!merge) return null
+      try {
+        return await askWorker<MergeProbe | null>((id) => ({ id, merge, ids, pick: false }))
+      } catch (e) {
+        console.error('[merge] check failed:', e instanceof Error ? e.message : e)
+        return null
+      }
+    },
+
+    planMerge: async (nodeKey, at, ids, anchors) => {
+      const merge = mergeAsk(nodeKey, at, anchors)
+      if (!merge) return null
+      try {
+        return await askWorker<MergePick>((id) => ({ id, merge, ids, pick: true }))
+      } catch (e) {
+        console.error('[merge] check failed:', e instanceof Error ? e.message : e)
+        return null
       }
     },
 
