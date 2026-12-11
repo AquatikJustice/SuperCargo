@@ -718,7 +718,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       worker.postMessage({ id, args })
     })
   const routeInputs = (s: StoreState): unknown[] => [
-    s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(), s.settings.spaceDeliveryPiles,
+    s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(),
     s.startLocation, s.currentLocation, s.isRouteAuto, s.stopOrder, s.visitPins, s.deferredObjectives,
     s.grabbedObjectives, s.looseBoxes, s.looseAt, s.storAlls
   ]
@@ -1442,9 +1442,6 @@ export const useStore = create<StoreState>((set, get, api) => {
         persist()
         get().clearAllPickedUp()
         scheduleReroute()
-      } else if (!!patch.spaceDeliveryPiles !== !!prev.spaceDeliveryPiles && patch.spaceDeliveryPiles !== undefined) {
-        // spacing changes what fits, not the order
-        scheduleReroute(get().stopOrder)
       }
     },
 
