@@ -48,7 +48,7 @@ import { gridCapacity, gridsFor, loadableGrids, offGridFor, setGridFaces, type C
 import { activeContracts, destinationsInOrder, toHistoryEntry } from './manifest'
 import { computeRoutePlan, mergeOrder, reseat, type RoutePlan } from './route'
 import type { RouteArgs } from './routeWorker'
-import RouteWorker from './routeWorker?worker&inline'
+import RouteWorker from './routeWorker?worker'
 import { reconcileLayout } from './layout'
 import { holdFit, type HoldFit, type MergeProbe } from './merge'
 import type { LoadingStep } from './loading'
@@ -687,19 +687,34 @@ export const useStore = create<StoreState>((set, get, api) => {
   // ~1s solves stay off the ui thread
   let routeWorker: Worker | null = null
   let routeSeq = 0
-  const solveRoute = (id: number, args: RouteArgs): Promise<RoutePlan | null> => {
-    const worker = (routeWorker ??= new RouteWorker())
-    return new Promise((resolve, reject) => {
+  const solveRoute = (id: number, args: RouteArgs): Promise<RoutePlan | null> =>
+    new Promise((resolve, reject) => {
+      let worker: Worker
+      try {
+        worker = routeWorker ??= new RouteWorker()
+      } catch (e) {
+        return reject(e)
+      }
+      const done = (): void => {
+        worker.removeEventListener('message', onMessage)
+        worker.removeEventListener('error', onError)
+      }
       const onMessage = (e: MessageEvent<{ id: number; plan?: RoutePlan | null; error?: string }>): void => {
         if (e.data.id !== id) return
-        worker.removeEventListener('message', onMessage)
+        done()
         if (e.data.error !== undefined) reject(new Error(e.data.error))
         else resolve(e.data.plan ?? null)
       }
+      // a worker that never loads only says so here
+      const onError = (e: ErrorEvent): void => {
+        done()
+        if (routeWorker === worker) routeWorker = null
+        reject(new Error(e.message || 'route worker failed to load'))
+      }
       worker.addEventListener('message', onMessage)
+      worker.addEventListener('error', onError)
       worker.postMessage({ id, args })
     })
-  }
   const routeInputs = (s: StoreState): unknown[] => [
     s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(),
     s.startLocation, s.currentLocation, s.isRouteAuto, s.stopOrder, s.visitPins, s.deferredObjectives,
@@ -709,8 +724,14 @@ export const useStore = create<StoreState>((set, get, api) => {
     const id = ++routeSeq
     const asked = get()
     const { contracts, isRouteAuto, stopOrder, visitPins } = asked
-    // seed (restore) pins order; else manual keeps, auto re-solves
-    const plan = await solveRoute(id, routeArgs(asked, seed !== undefined ? seed : isRouteAuto ? undefined : stopOrder, visitPins))
+    let plan: RoutePlan | null
+    try {
+      // seed (restore) pins order; else manual keeps, auto re-solves
+      plan = await solveRoute(id, routeArgs(asked, seed !== undefined ? seed : isRouteAuto ? undefined : stopOrder, visitPins))
+    } catch (e) {
+      console.error('[route] solve failed:', e instanceof Error ? e.message : e)
+      return
+    }
     // a newer or queued solve wins
     if (id !== routeSeq || rerouteTimer) return
     // inputs moved mid-solve; a stale order would clobber them

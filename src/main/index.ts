@@ -95,19 +95,18 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  // off in dev, vite HMR
-  if (app.isPackaged) {
-    session.defaultSession.webRequest.onHeadersReceived((details, done) => {
-      done({
-        responseHeaders: {
-          ...details.responseHeaders,
-          'Content-Security-Policy': [
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; script-src 'self'"
-          ]
-        }
-      })
+  // same policy in dev, plus vite's inline hmr preamble
+  const script = app.isPackaged ? "script-src 'self'" : "script-src 'self' 'unsafe-inline'"
+  session.defaultSession.webRequest.onHeadersReceived((details, done) => {
+    done({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Content-Security-Policy': [
+          `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; ${script}`
+        ]
+      }
     })
-  }
+  })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
