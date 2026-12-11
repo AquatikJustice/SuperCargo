@@ -436,21 +436,25 @@ export function buildLoadEvents(
   }
   for (const arr of pool.values()) arr.sort((a, b) => b.size - a.size)
   const aboard = new Map<string, Set<string>>()
+  // a delivered box never boards again; a later trip's chunk is other boxes
+  const boarded = new Set<string>()
   // the boxes the route planned, then by scu biggest first; a stale breakdown must never drop cargo (release mirrors this)
   const take = (objId: string, scu: number, sizes: number[] = []): PackBox[] => {
     const have = aboard.get(objId) ?? new Set<string>()
     const got: PackBox[] = []
     let acc = 0
     for (const z of sizes) {
-      const b = (pool.get(objId) ?? []).find((x) => x.size === z && !have.has(x.id))
+      const b = (pool.get(objId) ?? []).find((x) => x.size === z && !boarded.has(x.id))
       if (!b) continue
       have.add(b.id)
+      boarded.add(b.id)
       got.push(b)
       acc += b.size
     }
     for (const b of pool.get(objId) ?? []) {
-      if (have.has(b.id) || acc >= scu) continue
+      if (boarded.has(b.id) || acc >= scu) continue
       have.add(b.id)
+      boarded.add(b.id)
       got.push(b)
       acc += b.size
     }
@@ -488,7 +492,10 @@ export function buildLoadEvents(
       const boxes = pool.get(objId) ?? []
       if (!boxes.length) continue
       const have = aboard.get(objId) ?? new Set<string>()
-      for (const b of boxes) have.add(b.id)
+      for (const b of boxes) {
+        have.add(b.id)
+        boarded.add(b.id)
+      }
       aboard.set(objId, have)
       preload.push(...boxes)
     }
