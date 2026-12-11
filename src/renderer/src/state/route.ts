@@ -170,16 +170,32 @@ function dist3(a: Pos, b: Pos): number {
   const dz = a.z - b.z
   return Math.sqrt(dx * dx + dy * dy + dz * dz) / 1e9
 }
-/** gateway stations per system */
-function gatewaysBySystem(locations: Location[]): Map<string, Pos[]> {
-  const m = new Map<string, Pos[]>()
+type Gate = Pos & { to: string }
+
+// "Nyx Gateway (Stanton)" sits in stanton and jumps to nyx
+function gatesOf(locations: Location[]): Gate[] {
+  const gates: Gate[] = []
   for (const l of locations) {
-    if (!hasPos(l) || !/gateway/i.test(l.name)) continue
-    const arr = m.get(l.system) ?? []
-    arr.push(l)
-    m.set(l.system, arr)
+    const m = /^(.+?)\s+gateway\b/i.exec(l.name)
+    if (m && hasPos(l)) gates.push({ x: l.x, y: l.y, z: l.z, system: l.system, to: m[1].trim().toLowerCase() })
   }
-  return m
+  return gates
+}
+
+/** cheapest gate to gate travel, jumps included */
+function gateCosts(gates: Gate[]): number[][] {
+  const n = gates.length
+  const d = gates.map((g, i) =>
+    gates.map((h, j) => {
+      if (i === j) return 0
+      if (g.system === h.system) return dist3(g, h)
+      return g.to === h.system && h.to === g.system ? GATE_HOP_GM : Infinity
+    })
+  )
+  for (let k = 0; k < n; k++)
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < n; j++) if (d[i][k] + d[k][j] < d[i][j]) d[i][j] = d[i][k] + d[k][j]
+  return d
 }
 
 /** uex id, else name + system */
@@ -397,11 +413,18 @@ function buildDistMatrix(
   locations: Location[]
 ): { dist: number[][]; usedReal: boolean } {
   const n = nodes.length
-  const gates = gatewaysBySystem(locations)
-  const nearestGate = (node: Pos): number | null => {
-    const gs = gates.get(node.system)
-    if (!gs || !gs.length) return null
-    return Math.min(...gs.map((g) => dist3(node, g)))
+  const gates = gatesOf(locations)
+  const via = gateCosts(gates)
+  // leave through a gate in a's system, arrive at one in b's
+  const crossSystem = (a: Pos, b: Pos): number => {
+    let best = Infinity
+    gates.forEach((g, i) => {
+      if (g.system !== a.system) return
+      gates.forEach((h, j) => {
+        if (h.system === b.system) best = Math.min(best, dist3(a, g) + via[i][j] + dist3(h, b))
+      })
+    })
+    return best
   }
   // fallback when a node has no coords
   const groupCost = (a: RouteNode, b: RouteNode): number => {
@@ -425,12 +448,9 @@ function buildDistMatrix(
           cost = dist3(a, b)
           usedReal = true
         } else {
-          const ga = nearestGate(a)
-          const gb = nearestGate(b)
-          if (ga != null && gb != null) {
-            cost = ga + GATE_HOP_GM + gb
-            usedReal = true
-          } else cost = CROSS_SYSTEM_GM
+          cost = crossSystem(a, b)
+          if (Number.isFinite(cost)) usedReal = true
+          else cost = CROSS_SYSTEM_GM
         }
       } else cost = groupCost(a, b)
       dist[i][j] = cost
