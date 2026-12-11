@@ -400,8 +400,6 @@ export interface ContractAcceptedEvent {
   generator: string
   contractName: string
   rank: string
-  haulType: string
-  pickup: string
   acceptedAt: string
   blueprint: boolean
   blueprints?: string[]

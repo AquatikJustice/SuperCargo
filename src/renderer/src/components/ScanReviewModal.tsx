@@ -86,11 +86,6 @@ function ItemCard({ item }: { item: ScannedContract }): React.ReactElement {
       <div style={{ fontFamily: F.display, fontSize: 15, letterSpacing: '0.04em', color: C.text, marginBottom: 4 }}>
         {title}
       </div>
-      {item.accepted.pickup && (
-        <div style={{ fontFamily: F.body, fontSize: 12, color: C.dim, marginBottom: 16 }}>
-          Pickup {item.accepted.pickup}
-        </div>
-      )}
 
       {hasObjectives ? (
         <>

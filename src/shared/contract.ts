@@ -1,9 +1,3 @@
-export interface ParsedTitle {
-  rank: string
-  haulType: string
-  pickup: string
-}
-
 // game bug prints the slot name instead of the stop
 const PLACEHOLDER_RE = /^(?:location|destination)\s*\d*\s*address\s*\d*$/i
 
@@ -30,35 +24,13 @@ export function hasBlueprintMarker(raw: string): boolean {
   return /\[BP\]/i.test(raw)
 }
 
-// tier can be anywhere, scan whole title
 const RANKS = ['Trainee', 'Rookie', 'Junior', 'Experienced', 'Senior', 'Expert', 'Master']
 const RANK_RE = new RegExp(`\\b(${RANKS.join('|')})\\b`, 'i')
 
-function rankFromTitle(title: string, firstSegment: string): string {
-  const m = RANK_RE.exec(title)
-  if (m) return RANKS.find((r) => r.toLowerCase() === m[1].toLowerCase()) ?? m[1]
-  // multi-word segment isn't a rank
-  return /\s/.test(firstSegment) ? '' : firstSegment
-}
-
-export function parseContractTitle(raw: string): ParsedTitle {
-  const title = cleanTitle(raw)
-  const parts = title.split('|').map((p) => p.trim()).filter(Boolean)
-
-  const rank = rankFromTitle(title, parts[0] ?? '')
-  const haulType = parts[1] ?? ''
-  let pickup = ''
-
-  // only trust a pickup the title spells out; the side panel is the real source
-  const third = parts[2] ?? ''
-  const stripTail = (s: string): string => s.replace(/\[.*$/, '').trim()
-  if (/>/.test(third)) {
-    pickup = stripTail(third.split('>')[0])
-  } else if (/^from\s+/i.test(third)) {
-    pickup = stripTail(third.replace(/^from\s+/i, ''))
-  }
-
-  return { rank, haulType, pickup }
+// label only, titles differ per localization
+export function titleRank(raw: string): string {
+  const m = RANK_RE.exec(raw)
+  return m ? (RANKS.find((r) => r.toLowerCase() === m[1].toLowerCase()) ?? m[1]) : ''
 }
 
 // event generators never say haul

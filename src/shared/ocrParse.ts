@@ -27,9 +27,11 @@ const RE_DELIVERED_TO = /(\d+)\s*scu\s+of\s+(.+?)\s+delivered\s+to\s+([^.\n]+)/g
 const RE_GENERIC = /(\d+)\s*scu\s+of\s+(.+?)\s+to\s+([^.\n]+)/gi
 // commodity is the line above
 const RE_PANEL_LINE = new RegExp(`^(.+?):\\s*\\d+?\\s*${FRAC}\\s*(\\d+)\\s*scu\\b`, 'i')
+// the bullet glyph bleeds in: Deollect, Dcolect, LCollect
+const COLLECT = '\\b(?:[a-z]{0,2}(?:co|c|o)i?l{1,2}|[a-z]{0,3}ll)ect\\b'
 // never a commodity name
-const RE_NOISE_LINE = /scu|deliver|collect|objective|reward|elevator|^\s*[-•]/i
-const RE_COLLECT = /collect\s+(.+?)\s+from\s+(.+)/gi
+const RE_NOISE_LINE = new RegExp(`scu|deliver|${COLLECT}|objective|reward|elevator|^\\s*[-•]`, 'i')
+const RE_COLLECT = new RegExp(`${COLLECT}\\s+(.+?)\\s+from\\s+([^.\\n]+)`, 'gi')
 // details list is authoritative; slot order and placeholder tokens are the broken-slot clues
 const RE_PICKUP_LIST =
   /pick\s*-?\s*up\s+locations?\s*(?:\([^)]*\))?\s*:?\s*([\s\S]*?)(?=drop\s*-?\s*off\s+location|primary\s+objectives|reputation\s+awarded|by\s+the\s+way|and\s+don|thanks\s+in|contract\s+deadline|reward\b|$)/i
@@ -152,8 +154,10 @@ function cleanFragment(s: string): string {
 }
 
 // cut at the first trailing ui/prose word; "c?ontract" since ocr drops the leading C of "Contractor"
-const DEST_TAIL =
-  /\b(?:rewar\w*|accept\w*|abandon\w*|share\w*|a?uec|scu|collect|deliver\w*|objective\w*|complete\w*|active|tracked|c?ontract\w*|mission\w*|location|for\s+(?:you|a|an|the)|is\s+(?:a|an|the))\b/i
+const DEST_TAIL = new RegExp(
+  `\\b(?:rewar\\w*|accept\\w*|abandon\\w*|share\\w*|a?uec|scu|deliver\\w*|objective\\w*|complete\\w*|active|tracked|c?ontract\\w*|mission\\w*|location|for\\s+(?:you|a|an|the)|is\\s+(?:a|an|the))\\b|${COLLECT}`,
+  'i'
+)
 
 // body-scoped so it can't eat a real location
 const DEST_BODY_SUFFIX =
@@ -289,7 +293,7 @@ export function parseOcrText(rawText: string): ParsedOcr {
   const inlineText = text
     .replace(/\n+/g, ' ')
     .replace(/\s{2,}/g, ' ')
-    .replace(/\s(?=(?:deliver\b|collect\b|\d+\s*scu))/gi, '\n')
+    .replace(new RegExp(`\\s(?=(?:deliver\\b|${COLLECT}|\\d+\\s*scu))`, 'gi'), '\n')
   const collect = (re: RegExp, amtIdx: number, comIdx: number, dstIdx: number): void => {
     re.lastIndex = 0
     let m: RegExpExecArray | null

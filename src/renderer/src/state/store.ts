@@ -135,7 +135,8 @@ function makeObjective(input: ManualObjectiveInput, maxBoxSize: number): Deliver
 }
 
 function contractNeedsOcr(c: HaulingContract): boolean {
-  return !c.boxSizeConfirmed || c.objectives.some((o) => isSystemDestination(o.destination))
+  const pickupUnknown = !c.pickup && (!c.objectives.length || c.objectives.some((o) => !o.pickups?.length))
+  return !c.boxSizeConfirmed || pickupUnknown || c.objectives.some((o) => isSystemDestination(o.destination))
 }
 
 // commodity-level override wins over the contract-wide size
@@ -148,8 +149,8 @@ function makeLogContract(e: ContractAcceptedEvent, refIndex: number): HaulingCon
     id: e.missionId,
     title: e.title,
     rank: e.rank,
-    haulType: e.haulType,
-    pickup: e.pickup,
+    haulType: '',
+    pickup: '',
     reward: 0,
     // 16 default, fixed via ocr/manual
     maxBoxSize: e.maxBoxSize ?? 16,
@@ -941,7 +942,6 @@ export const useStore = create<StoreState>((set, get, api) => {
       set({ runId: newRunId([runId, ...history.map((h) => h.runId)]), loadingActive: false, loadingIdx: 0 })
     }
     const contract = makeLogContract(item.accepted, contracts.length)
-    contract.pickup = resolveLogLocation(contract.pickup, get().locations)
     if (opts.maxBoxSize != null) contract.maxBoxSize = opts.maxBoxSize
     if (opts.boxSizeConfirmed != null) contract.boxSizeConfirmed = opts.boxSizeConfirmed
     contract.objectives = item.objectives.map((o) => {
@@ -1160,7 +1160,6 @@ export const useStore = create<StoreState>((set, get, api) => {
           set({ runId: newRunId([runId, ...history.map((h) => h.runId)]), loadingActive: false, loadingIdx: 0 })
         }
         const contract = makeLogContract(e, contracts.length)
-        contract.pickup = resolveLogLocation(contract.pickup, get().locations)
         const willOcr = get().settings.ocrAutoCapture && contractNeedsOcr(contract)
         // hold until capture resolves
         commit([...contracts, willOcr ? { ...contract, pendingOcr: true } : contract])

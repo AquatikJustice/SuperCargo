@@ -1,4 +1,4 @@
-import { parseContractTitle, isHaulingContract, cleanTitle, hasBlueprintMarker } from '@shared/contract'
+import { titleRank, isHaulingContract, cleanTitle, hasBlueprintMarker } from '@shared/contract'
 import type {
   ContractAcceptedEvent,
   ObjectiveEvent,
@@ -93,16 +93,13 @@ export function parseLine(line: string, markers: Map<string, MarkerEntry>): Pars
     const [, rawTitle, missionId] = match
     const marker = markers.get(missionId)
     const generator = marker?.generator ?? ''
-    const { rank, haulType, pickup } = parseContractTitle(rawTitle)
     const ts = parseTimestamp(line) ?? new Date().toISOString()
     const event: ContractAcceptedEvent = {
       missionId,
       title: cleanTitle(rawTitle),
       generator,
       contractName: marker?.contractName ?? '',
-      rank,
-      haulType,
-      pickup,
+      rank: titleRank(rawTitle),
       acceptedAt: ts,
       blueprint: hasBlueprintMarker(rawTitle),
       markerDropoffs: byIndex(marker?.dropoffs),

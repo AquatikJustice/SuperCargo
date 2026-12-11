@@ -163,7 +163,9 @@ export default function CaptureModal(): React.ReactElement | null {
     // panel reads only; the title is StarStrings-edited and never trusted for pickups
     const fillPickup = (row: ObjRow, read?: string[]): ObjRow => {
       if (row.pickups?.length) return row
-      return read?.length ? { ...row, pickups: read, ocrPickup: true } : row
+      if (read?.length) return { ...row, pickups: read, ocrPickup: true }
+      // nothing on screen named it; blank slot blocks add until picked
+      return target?.pickup ? row : { ...row, pickups: [''] }
     }
     if (logged.length > 0) {
       setRows(
