@@ -638,6 +638,7 @@ export const useStore = create<StoreState>((set, get, api) => {
   const isCompactWindow =
     typeof window !== 'undefined' && window.location.hash.replace('#', '') === 'compact'
   let rerouteTimer: ReturnType<typeof setTimeout> | null = null
+  let forceNext = false
   // stop baseline from before it joined (objectives arrive later)
   let notifyAdd: { id: string; baseStops: number } | null = null
   const announce = (id: string): void => {
@@ -770,10 +771,11 @@ export const useStore = create<StoreState>((set, get, api) => {
     ])
   }
   const doReroute = async (seed?: string[], force = false): Promise<void> => {
-    const id = ++routeSeq
     const asked = get()
     const sig = routeSig(asked)
+    // gate before the bump, or a data sync cancels a forced solve in flight
     if (!force && asked.route && asked.routeSig === sig) return
+    const id = ++routeSeq
     const { contracts, isRouteAuto, stopOrder, visitPins } = asked
     let plan: RoutePlan | null
     try {
@@ -785,7 +787,10 @@ export const useStore = create<StoreState>((set, get, api) => {
       return
     }
     // a newer or queued solve wins
-    if (id !== routeSeq || rerouteTimer) return
+    if (id !== routeSeq || rerouteTimer) {
+      if (force && rerouteTimer) forceNext = true
+      return
+    }
     // inputs moved mid-solve; a stale order would clobber them
     const was = routeInputs(asked)
     if (routeInputs(get()).some((v, i) => v !== was[i])) return doReroute(seed === undefined ? undefined : get().stopOrder, force)
@@ -820,7 +825,6 @@ export const useStore = create<StoreState>((set, get, api) => {
       persist()
     }
   }
-  let forceNext = false
   const scheduleReroute = (seed?: string[], force = false): void => {
     if (rerouteTimer) clearTimeout(rerouteTimer)
     forceNext ||= force
