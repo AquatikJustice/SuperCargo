@@ -15,7 +15,7 @@ import type { BayDir, RouteLoadLine } from '@shared/types'
 import { packCargo, provePeel, type Placement, type PackBox } from '@shared/packer'
 import { setAsideToUnload, looseSummary, bucketDecision, type SetAside, type BucketDecision } from '@shared/loadout'
 import { listBreakdown, boxList } from '@shared/box'
-import { fixtureMap, planHold } from '@shared/hold'
+import { fixtureMap, planHold, seatsAlone } from '@shared/hold'
 import { packRun } from '@shared/walkPack'
 import { BOX_DIMS } from '@shared/boxGeometry'
 import type { FrozenBox, GridView, LoadedPin, StorAllCrate, BoxAllocation } from '@shared/types'
@@ -1693,8 +1693,10 @@ export default function CargoGridPage(): React.ReactElement {
     const snap = loadingPack.snaps[loadIdx]
     if (!snap?.unplaced.length) return false
     const mine = new Set((loadingPack.stepBoxes[loadIdx] ?? []).map((b) => b.id))
-    return snap.unplaced.some((u) => mine.has(u.id) && !looseBoxes.includes(boxKey(u)))
-  }, [loading, loadingPack, loadIdx, loadSteps, looseBoxes])
+    // no re-plan seats a box no bay takes
+    const fits = seatsAlone(grids, fixtures)
+    return snap.unplaced.some((u) => mine.has(u.id) && fits(u.size) && !looseBoxes.includes(boxKey(u)))
+  }, [loading, loadingPack, loadIdx, loadSteps, looseBoxes, grids, fixtures])
 
   // won't-fit step gets the router one shot to re-split/defer on arrival before the card asks; a second pass is how feedback storms start
   const negotiatedStep = useRef(-1)

@@ -218,10 +218,8 @@ function chunkToFit(
   bays: CargoGrid[],
   fixtures?: ReadonlyMap<string, Placement>
 ): number[][] {
-  const fits = seatsAlone(bays, fixtures)
-  // a box no bay takes can't crowd the rest
-  const chunks: number[][] = boxes.filter((b) => !fits(b)).map((b) => [b])
-  let rest = boxes.filter(fits).sort((x, y) => y - x)
+  const chunks: number[][] = []
+  let rest = [...boxes].sort((x, y) => y - x)
   while (rest.length) {
     const take: number[] = []
     let scu = 0
@@ -338,6 +336,7 @@ export function buildRouteModel(
 
   const jobs: RouteJob[] = []
   const jobInfo: JobInfo[] = []
+  const fits = bays?.length ? seatsAlone(bays, fixtures) : null
   let group = 0
   for (const c of activeContracts(contracts)) {
     for (const o of c.objectives) {
@@ -377,8 +376,9 @@ export function buildRouteModel(
         const off: number[] = []
         const boxes = perPickup[i].filter((b) => {
           const k = want.indexOf(b)
-          if (k < 0) return true
-          want.splice(k, 1)
+          if (k >= 0) want.splice(k, 1)
+          // no bay takes it, so the grid asks won't-fit
+          else if (!fits || fits(b)) return true
           off.push(b)
           return false
         })

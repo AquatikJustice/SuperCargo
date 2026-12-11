@@ -847,10 +847,17 @@ function extractIssues(bays: BayCtx[], slots: Slot[], step: number): Strand[] {
   }
 }
 
+// every pickup's planHold asks again
+const aloneMemo = new WeakMap<object, WeakMap<object, (size: number) => boolean>>()
+const NO_FIXTURES = {}
+
 /** whether a box of this size fits an empty hold at all */
 export function seatsAlone(grids: CargoGrid[], fixtures?: ReadonlyMap<string, Placement>): (size: number) => boolean {
+  const byFixtures = aloneMemo.get(grids) ?? aloneMemo.set(grids, new WeakMap()).get(grids)!
+  const cached = byFixtures.get(fixtures ?? NO_FIXTURES)
+  if (cached) return cached
   const seen = new Map<number, boolean>()
-  return (size) => {
+  const test = (size: number): boolean => {
     let ok = seen.get(size)
     if (ok === undefined) {
       const load = [{ id: '0', size, color: '', dest: '', stopIdx: 0 }]
@@ -859,6 +866,8 @@ export function seatsAlone(grids: CargoGrid[], fixtures?: ReadonlyMap<string, Pl
     }
     return ok
   }
+  byFixtures.set(fixtures ?? NO_FIXTURES, test)
+  return test
 }
 
 /** Stor-All crates as the fixtures input planHold takes */
@@ -897,9 +906,16 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
   const loadOf = (id: string): number => loadAt.get(id) ?? 0
   const dropOf = (id: string): number => dropAt.get(id) ?? events.length
 
+  // chasing these reshuffles the boxes that fit
+  const fitsAlone = boxOf.size > 1 ? seatsAlone(grids, fixtures) : null
+  const unseatable: PackBox[] = []
   const units = new Map<string, PackBox[]>()
   for (const b of boxOf.values()) {
     if (loose?.has(b.id) || pins?.has(b.id)) continue
+    if (fitsAlone && !fitsAlone(b.size)) {
+      unseatable.push(b)
+      continue
+    }
     const key = `${b.stopIdx}@${loadOf(b.id)}`
     ;(units.get(key) ?? units.set(key, []).get(key)!).push(b)
   }
@@ -1290,7 +1306,11 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
   }
   settlePins(pass)
 
-  const { slots, byBox, verdicts } = pass
+  const { slots, byBox } = pass
+  const verdicts = [
+    ...pass.verdicts,
+    ...unseatable.map((b): UnitVerdict => ({ stop: b.stopIdx, load: loadOf(b.id), ok: false, boxes: [b], reason: 'space' }))
+  ]
   const concessions = pass.concessions.filter((c) => !movedIds.has(c.boxId))
 
   // a delivery can pull the floor from under a pinned stack mid-stay; each snap settles what remains straight down
