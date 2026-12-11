@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../state/store'
 import { C, F } from '../theme'
 import { buildLoadingSteps, filterDeferredSteps, type LoadingStep } from '../state/loading'
-import { offGridByObjective, objectiveStops } from '../state/manifest'
+import { offGridByObjective, objectiveStops, pickupVisitKey } from '../state/manifest'
 import type { OcrWaitState } from '@shared/types'
 
 const WHITE = '#eaf1f7'
@@ -55,7 +55,17 @@ export default function CompactWindowApp(): React.ReactElement {
     return filterDeferredSteps(mainSteps, new Set(deferredObjectives), (id) => tickedObj.has(id), new Set(grabbedObjectives))
   }, [driven, mainSteps, liveSteps, deferredObjectives, tickedObj, grabbedObjectives])
 
-  const safeIdx = Math.min(idx, Math.max(0, steps.length - 1))
+  // the saved route keeps finished stops; off the walk, start at the first open one
+  const firstOpen = useMemo(() => {
+    const obj = new Map(contracts.flatMap((c) => c.objectives.map((o) => [o.id, o] as const)))
+    const handed = (id: string): boolean => !!obj.get(id)?.delivered || obj.get(id)?.turnedInScu !== undefined
+    const done = (s: LoadingStep): boolean =>
+      s.kind === 'drop'
+        ? s.dropIds.every(handed)
+        : s.loadIds.every((id) => handed(id) || !!obj.get(id)?.pickedUpAt?.includes(pickupVisitKey(s.nodeKey, s.trip)))
+    return Math.max(0, steps.findIndex((s) => !done(s)))
+  }, [steps, contracts])
+  const safeIdx = Math.min(driven ? idx : firstOpen, Math.max(0, steps.length - 1))
   const step = steps[safeIdx]
 
   // never merge by location id
