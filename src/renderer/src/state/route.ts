@@ -1,5 +1,5 @@
 import type { HaulingContract, Location } from '@shared/types'
-import { planRoute, type RouteJob, type RouteResult } from '@shared/route'
+import { planRoute, type RouteJob, type RoutePlan, type RouteStep, type StepRef, type RouteLegItem } from '@shared/route'
 import { planHold, seatsAlone } from '@shared/hold'
 import type { Placement } from '@shared/packer'
 import type { CargoGrid } from '@shared/cargoGrids'
@@ -8,6 +8,8 @@ import { pickupAmounts } from '@shared/pickups'
 import { placeOf } from '@shared/markerResolve'
 import { splitDestination } from '../data/stations'
 import { activeContracts } from './manifest'
+
+export type { RoutePlan, RouteStep, StepRef, RouteLegItem } from '@shared/route'
 
 export interface RouteNode {
   key: string
@@ -34,66 +36,11 @@ interface JobInfo {
   objectiveId: string
 }
 
-export interface StepRef {
-  contractId: string
-  objectiveId: string
-  /** scu moved this step */
-  scu: number
-  /** absent on older models */
-  boxes?: number[]
-}
-
 export interface RouteModel {
   nodes: RouteNode[]
   jobs: RouteJob[]
   jobInfo: JobInfo[]
   depot?: number
-}
-
-export interface RouteLegItem {
-  commodity: string
-  scu: number
-  /** other end of leg */
-  other: string
-}
-
-export interface RouteStep {
-  nodeKey: string
-  label: string
-  code: string
-  region: string
-  pickups: RouteLegItem[]
-  drops: RouteLegItem[]
-  loadRefs: StepRef[]
-  dropRefs: StepRef[]
-  /** left for a return pass */
-  deferRefs: StepRef[]
-  loadAfter: number
-  /** 0-based trip */
-  trip: number
-}
-
-export interface RoutePlan {
-  steps: RouteStep[]
-  destOrder: string[]
-  /** one node key per step, return visits repeat; reorderable */
-  stopKeys: string[]
-  totalDistance: number
-  feasible: boolean
-  peakLoad: number
-  capacity: number
-  /** hold-fulls, >1 means revisits */
-  trips: number
-  /** scu aboard after first stop */
-  startLoad: number
-  startStop: string
-  method: RouteResult['method']
-  reason?: string
-  /** real distance vs grouping fallback */
-  usedRealDistance: boolean
-  /** scu aboard at trip 0's peak */
-  trip1Scu: Record<string, number>
-  matchedObjectives: string[]
 }
 
 const norm = (s: string): string =>

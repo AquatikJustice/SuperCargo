@@ -232,6 +232,8 @@ interface StoreState {
   /** null = live plan */
   layout: CargoLayout | null
   route: RoutePlan | null
+  /** inputs the route answered */
+  routeSig: string
   /** manual drag sets false */
   isRouteAuto: boolean
   /** boxes overloaded off-grid this run, keyed by objectiveId#slot */
@@ -553,12 +555,14 @@ export const useStore = create<StoreState>((set, get, api) => {
     crewTimer = setTimeout(() => {
       const cur = get()
       const ship = cur.settings.activeShip
+      // members solve their own, keeps crew egress flat
+      const { route: _route, routeSig: _sig, ...manifest } = doc ?? manifestDoc()
       void window.supercargo
         .publishCrew({
           leader: cur.settings.crewName || 'Leader',
           ship,
           installedModules: cur.settings.installedModules[ship] ?? [],
-          manifest: doc ?? manifestDoc(),
+          manifest,
           boxes: cur.crewBoxes,
           loadingIdx: cur.loadingActive ? cur.loadingIdx : null,
           appVersion: cur.appVersion,
@@ -598,13 +602,14 @@ export const useStore = create<StoreState>((set, get, api) => {
       loadedPins: doc.loadedPins ?? {},
       loadingSteps: doc.loadingSteps ?? null,
       loadingBoxes: doc.loadingBoxes ?? null,
-      layout: doc.layout ?? null
+      layout: doc.layout ?? null,
+      ...(doc.route ? { route: doc.route, routeSig: doc.routeSig ?? '' } : {})
     })
   }
 
   const manifestDoc = (): ManifestDoc => {
-    const { runId, contracts, order, stopOrder, layout, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, looseBoxes, looseSpots, looseAt, deferredObjectives, grabbedObjectives, visitPins, autoBeforeMerge, dismissedMissions, storAlls } = get()
-    return { runId, contracts, order, stopOrder, layout: layout ?? undefined, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, loose: looseBoxes, looseSpots, looseAt, deferred: deferredObjectives, grabbed: grabbedObjectives, pins: visitPins, pinsAuto: autoBeforeMerge, dismissed: dismissedMissions, storAlls }
+    const { runId, contracts, order, stopOrder, layout, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, looseBoxes, looseSpots, looseAt, deferredObjectives, grabbedObjectives, visitPins, autoBeforeMerge, dismissedMissions, storAlls, route, routeSig } = get()
+    return { runId, contracts, order, stopOrder, layout: layout ?? undefined, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, loose: looseBoxes, looseSpots, looseAt, deferred: deferredObjectives, grabbed: grabbedObjectives, pins: visitPins, pinsAuto: autoBeforeMerge, dismissed: dismissedMissions, storAlls, route: route ?? undefined, routeSig }
   }
 
   const holdGrids = (): CargoGrid[] => {
@@ -722,9 +727,24 @@ export const useStore = create<StoreState>((set, get, api) => {
     s.startLocation, s.currentLocation, s.isRouteAuto, s.stopOrder, s.visitPins, s.deferredObjectives,
     s.grabbedObjectives, s.looseBoxes, s.looseAt, s.storAlls
   ]
-  const doReroute = async (seed?: string[]): Promise<void> => {
+  // ticks, turn-ins, position, stashes and data syncs leave the route alone
+  const routeSig = (s: StoreState): string => {
+    const ship = s.settings.activeShip
+    const installed = s.settings.installedModules[ship] ?? []
+    const contracts = s.contracts.map((c) => [
+      c.id, c.status, c.pickup, !!c.pendingOcr,
+      c.objectives.map((o) => [o.id, o.scuAmount, o.destination, o.boxes, o.pickups, o.pickupScu, !!o.delivered])
+    ])
+    return JSON.stringify([
+      s.appVersion, ship, installed, loadableGrids(ship, installed), s.storAlls[ship] ?? [], s.startLocation,
+      s.isRouteAuto, s.isRouteAuto ? [] : s.stopOrder, s.visitPins, s.deferredObjectives, s.grabbedObjectives, contracts
+    ])
+  }
+  const doReroute = async (seed?: string[], force = false): Promise<void> => {
     const id = ++routeSeq
     const asked = get()
+    const sig = routeSig(asked)
+    if (!force && asked.route && asked.routeSig === sig) return
     const { contracts, isRouteAuto, stopOrder, visitPins } = asked
     let plan: RoutePlan | null
     try {
@@ -738,8 +758,8 @@ export const useStore = create<StoreState>((set, get, api) => {
     if (id !== routeSeq || rerouteTimer) return
     // inputs moved mid-solve; a stale order would clobber them
     const was = routeInputs(asked)
-    if (routeInputs(get()).some((v, i) => v !== was[i])) return doReroute(seed === undefined ? undefined : get().stopOrder)
-    set({ route: plan })
+    if (routeInputs(get()).some((v, i) => v !== was[i])) return doReroute(seed === undefined ? undefined : get().stopOrder, force)
+    set({ route: plan, routeSig: sig })
     if (notifyAdd && !isCompactWindow) {
       const c = contracts.find((x) => x.id === notifyAdd!.id)
       // objectives arrive after the accept; wait, don't announce 0/0
@@ -755,6 +775,8 @@ export const useStore = create<StoreState>((set, get, api) => {
     }
     // compact only displays the route
     if (!plan || isCompactWindow) return
+    // a new plan alone needs no crew push
+    if (get().crew.role !== 'member') void window.supercargo.saveManifest(manifestDoc())
     const cur = get()
     const patch: Partial<StoreState> = {}
     const order = nextOrder(cur.contracts, plan.destOrder)
@@ -768,11 +790,15 @@ export const useStore = create<StoreState>((set, get, api) => {
       persist()
     }
   }
-  const scheduleReroute = (seed?: string[]): void => {
+  let forceNext = false
+  const scheduleReroute = (seed?: string[], force = false): void => {
     if (rerouteTimer) clearTimeout(rerouteTimer)
+    forceNext ||= force
     rerouteTimer = setTimeout(() => {
       rerouteTimer = null
-      void doReroute(seed)
+      const f = forceNext
+      forceNext = false
+      void doReroute(seed, f)
     }, 250)
   }
 
@@ -976,6 +1002,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     currentLocation: '',
     layout: null,
     route: null,
+    routeSig: '',
     isRouteAuto: true,
     looseBoxes: [],
     looseSpots: {},
@@ -1103,6 +1130,8 @@ export const useStore = create<StoreState>((set, get, api) => {
         loadingIdx: manifest.loadingIdx ?? 0,
         loadingSteps: active.length ? (manifest.loadingSteps ?? null) : null,
         loadingBoxes: active.length ? (manifest.loadingBoxes ?? null) : null,
+        route: manifest.route ?? null,
+        routeSig: manifest.routeSig ?? '',
         layout,
         history,
         watcher,
@@ -1639,10 +1668,10 @@ export const useStore = create<StoreState>((set, get, api) => {
 
     resetRouteToAuto: () => {
       set({ isRouteAuto: true, visitPins: {}, autoBeforeMerge: false })
-      scheduleReroute()
+      scheduleReroute(undefined, true)
     },
 
-    replan: () => scheduleReroute(get().stopOrder),
+    replan: () => scheduleReroute(get().stopOrder, true),
     setCurrentLocation: (nodeKey) => {
       if (nodeKey === get().currentLocation) return
       set({ currentLocation: nodeKey })
@@ -1660,6 +1689,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         contracts: [],
         order: [],
         route: null,
+        routeSig: '',
         layout: null,
         loadedPins: {},
         startLocation: '',
@@ -1749,7 +1779,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       commit(updated)
       // cargo the plan thought aboard needs its pickup again
       if (!picked && !get().route?.steps.some((s) => s.loadRefs.some((r) => r.objectiveId === objectiveId))) {
-        scheduleReroute(get().stopOrder)
+        scheduleReroute(get().stopOrder, true)
       }
     },
 
@@ -1825,7 +1855,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         currentLocation: ''
       })
       commit(updated)
-      scheduleReroute()
+      scheduleReroute(undefined, true)
     },
 
     unmarkTurnIn: (objectiveIds) => {
@@ -2160,7 +2190,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         return
       set({ deferredObjectives: [], looseBoxes: [], looseSpots: {}, looseAt: {}, grabbedObjectives: [], loadedPins: {} })
       persist()
-      scheduleReroute()
+      scheduleReroute(undefined, true)
     },
 
     checkForUpdates: async () => {

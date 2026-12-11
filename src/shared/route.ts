@@ -71,6 +71,61 @@ export interface RouteResult {
   reason?: string
 }
 
+export interface StepRef {
+  contractId: string
+  objectiveId: string
+  /** scu moved this step */
+  scu: number
+  /** absent on older models */
+  boxes?: number[]
+}
+
+export interface RouteLegItem {
+  commodity: string
+  scu: number
+  /** other end of leg */
+  other: string
+}
+
+export interface RouteStep {
+  nodeKey: string
+  label: string
+  code: string
+  region: string
+  pickups: RouteLegItem[]
+  drops: RouteLegItem[]
+  loadRefs: StepRef[]
+  dropRefs: StepRef[]
+  /** left for a return pass */
+  deferRefs: StepRef[]
+  loadAfter: number
+  /** 0-based trip */
+  trip: number
+}
+
+export interface RoutePlan {
+  steps: RouteStep[]
+  destOrder: string[]
+  /** one node key per step, return visits repeat; reorderable */
+  stopKeys: string[]
+  totalDistance: number
+  feasible: boolean
+  peakLoad: number
+  capacity: number
+  /** hold-fulls, >1 means revisits */
+  trips: number
+  /** scu aboard after first stop */
+  startLoad: number
+  startStop: string
+  method: RouteResult['method']
+  reason?: string
+  /** real distance vs grouping fallback */
+  usedRealDistance: boolean
+  /** scu aboard at trip 0's peak */
+  trip1Scu: Record<string, number>
+  matchedObjectives: string[]
+}
+
 // detour budget to avoid a revisit
 const REVISIT_DETOUR_GM = 20
 

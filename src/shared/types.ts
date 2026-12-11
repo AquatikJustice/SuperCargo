@@ -1,5 +1,6 @@
 import type { Ship } from './ships'
 import type { PackBox } from './packer'
+import type { RoutePlan } from './route'
 
 /** rect as fractions (0..1) of the display */
 export interface CropRect {
@@ -346,6 +347,10 @@ export interface ManifestDoc {
   /** frozen loading walk, so restart resumes the exact plan (route would've dropped pickups for cargo now aboard) */
   loadingSteps?: LoadingStep[] | null
   loadingBoxes?: PackBox[] | null
+  /** the solved route, so a restart shows it unchanged */
+  route?: RoutePlan
+  /** inputs the saved route answered; a match skips the solve */
+  routeSig?: string
 }
 
 export type HistoryStatus = 'completed' | 'abandoned' | 'failed'
