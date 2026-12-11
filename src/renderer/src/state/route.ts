@@ -1,6 +1,6 @@
 import type { HaulingContract, Location } from '@shared/types'
 import { planRoute, type RouteJob, type RouteResult } from '@shared/route'
-import { holdOracle, type HoldOracle } from '@shared/hold'
+import { planHold, seatsAlone } from '@shared/hold'
 import type { Placement } from '@shared/packer'
 import type { CargoGrid } from '@shared/cargoGrids'
 import { boxList, calculateBoxes } from '@shared/box'
@@ -205,36 +205,42 @@ function sameLoc(a: Location | null, b: Location | null): boolean {
   return norm(a.name) === norm(b.name) && (a.system ?? '') === (b.system ?? '')
 }
 
-// splits by what physically packs in one go; a chunk can pass the scu sum yet never tile the bays
+const without = (from: number[], gone: number[]): number[] => {
+  const left = [...from]
+  for (const b of gone) left.splice(left.indexOf(b), 1)
+  return left
+}
+
+// split by what the grid seats in one empty-hold load
 function chunkToFit(
   boxes: number[],
   cap: number,
   bays: CargoGrid[],
   fixtures?: ReadonlyMap<string, Placement>
 ): number[][] {
-  const bins: number[][] = []
-  const sums: number[] = []
-  const oracles: (HoldOracle | null)[] = []
-  let id = 0
-  for (const b of [...boxes].sort((x, y) => y - x)) {
-    let placed = false
-    for (let i = 0; i < bins.length && !placed; i++) {
-      if (cap > 0 && sums[i] + b > cap) continue
-      const o = oracles[i]
-      if (!o || !o.take([{ id: id++, dest: 0, boxes: [b] }], () => 0, true)) continue
-      bins[i].push(b)
-      sums[i] += b
-      placed = true
+  const fits = seatsAlone(bays, fixtures)
+  // a box no bay takes can't crowd the rest
+  const chunks: number[][] = boxes.filter((b) => !fits(b)).map((b) => [b])
+  let rest = boxes.filter(fits).sort((x, y) => y - x)
+  while (rest.length) {
+    const take: number[] = []
+    let scu = 0
+    for (const b of rest) {
+      if (cap > 0 && scu + b > cap) continue
+      take.push(b)
+      scu += b
     }
-    if (!placed) {
-      const o = holdOracle(bays, fixtures)
-      const ok = o.take([{ id: id++, dest: 0, boxes: [b] }], () => 0, true)
-      bins.push([b])
-      sums.push(b)
-      oracles.push(ok ? o : null)
-    }
+    // over the scu cap alone; the route calls it unfittable
+    if (!take.length) take.push(rest[0])
+    const load = take.map((size, k) => ({ id: String(k), size, color: '', dest: '', stopIdx: 0 }))
+    const lost = new Set(planHold(bays, [{ load, drop: [] }], { fixtures }).snaps[0]?.unplaced.map((b) => b.id))
+    const seated = take.filter((_, k) => !lost.has(String(k)))
+    // nothing seats even alone: each rides as its own job
+    const out = seated.length ? [seated] : take.map((b) => [b])
+    chunks.push(...out)
+    rest = without(rest, out.flat())
   }
-  return bins
+  return chunks
 }
 
 // split oversized bucket to fit
@@ -332,10 +338,12 @@ export function buildRouteModel(
 
   const jobs: RouteJob[] = []
   const jobInfo: JobInfo[] = []
+  let group = 0
   for (const c of activeContracts(contracts)) {
     for (const o of c.objectives) {
       // already submitted in-game, don't let a reroute re-add its stations
       if (o.delivered || o.turnedInScu !== undefined) continue
+      group++
       const destNode = nodeFor(o.destination, true)
       // dedupe, repeats halve scu
       const rawPickups = o.pickups && o.pickups.length ? o.pickups : [c.pickup || '(unknown pickup)']
@@ -376,7 +384,7 @@ export function buildRouteModel(
         })
         const addJob = (b: number[]): void => {
           const full = off.length ? [...b, ...off.splice(0)] : b
-          jobs.push({ pickup: pickupNode, dest: destNode, scu: b.reduce((a, v) => a + v, 0), boxes: b })
+          jobs.push({ pickup: pickupNode, dest: destNode, scu: b.reduce((a, v) => a + v, 0), boxes: b, group })
           jobInfo.push({
             pickupNode,
             destNode,
@@ -473,7 +481,8 @@ export function computeRoutePlan(
   fixtures?: ReadonlyMap<string, Placement>,
   grabbed?: ReadonlySet<string>,
   offGrid?: ReadonlyMap<string, string>,
-  pins?: ReadonlyMap<string, number>
+  pins?: ReadonlyMap<string, number>,
+  gap?: number
 ): RoutePlan | null {
   locations = withCityCoords(locations)
   const model = buildRouteModel(contracts, locations, startLocation, capacity, bays, fixtures, offGrid)
@@ -551,7 +560,8 @@ export function computeRoutePlan(
     aboard: aboardJobs,
     grabbed: grabbedJobs,
     pinned: pinnedJobs,
-    fixtures
+    fixtures,
+    gap
   })
 
   const refOf = (ji: number): StepRef => ({

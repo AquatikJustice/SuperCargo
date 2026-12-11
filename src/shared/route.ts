@@ -1,6 +1,6 @@
 // capacitated pickup-and-delivery planner
 
-import { holdOracle, planHold, type OracleJob } from './hold'
+import { planHold, seatsAlone } from './hold'
 import type { LoadEvent, PackBox, Placement } from './packer'
 import type { CargoGrid } from './cargoGrids'
 
@@ -10,6 +10,8 @@ export interface RouteJob {
   scu: number
   /** used for the pack check, not just the scu total */
   boxes?: number[]
+  /** chunks of one objective share it */
+  group?: number
 }
 
 export interface RouteInput {
@@ -38,6 +40,8 @@ export interface RouteInput {
   pinned?: Map<number, number>
   /** permanent crates parked in the hold; their space is never plannable */
   fixtures?: ReadonlyMap<string, Placement>
+  /** space between delivery piles, as the grid packs */
+  gap?: number
 }
 
 export interface PlannedStop {
@@ -345,6 +349,7 @@ interface IJob {
   scu: number
   idx: number
   boxes: number[]
+  group: number
 }
 
 function indexedJobs(jobs: RouteJob[]): IJob[] {
@@ -356,14 +361,12 @@ function indexedJobs(jobs: RouteJob[]): IJob[] {
         dest: j.dest,
         scu: j.scu,
         idx,
-        boxes: j.boxes ?? []
+        boxes: j.boxes ?? [],
+        group: j.group ?? -1 - idx
       })
   })
   return out
 }
-
-const oracleJobs = (js: IJob[]): OracleJob[] =>
-  js.map((j) => ({ id: j.idx, dest: j.dest, boxes: j.boxes }))
 
 const distinctNodes = (stops: PlannedStop[]): number[] => {
   const seen = new Set<number>()
@@ -412,15 +415,88 @@ function materialize(
   return { stops, totalDistance: total, peakLoad: peak }
 }
 
-// walks live against the hold, re-checks with the layout engine; unhoused pickups get pushed later
+// over the scu cap, or a box no bay takes
+function oversized(input: RouteInput, cap: number): (j: IJob) => boolean {
+  const fits = input.bays ? seatsAlone(input.bays, input.fixtures) : null
+  return (j) => j.scu > cap || (!!fits && j.boxes.some((b) => !fits(b)))
+}
+
+// solves and merge probes re-ask the same windows
+const verdicts = new Map<string, Set<number>>()
+const VERDICT_CAP = 500
+
+// what the grid can seat at this stop
+function seatable(
+  input: RouteInput,
+  all: IJob[],
+  since: PlannedStop[],
+  preload: IJob[],
+  spot: { node: number; drops: IJob[]; forced: IJob[] },
+  aboard: IJob[],
+  loads: IJob[],
+  rankOf: (dest: number) => number
+): IJob[] {
+  if (!input.bays || !loads.length) return loads
+  const dropping = new Set(spot.drops.map((j) => j.idx))
+  // faces and exits live on the grids
+  const hold = JSON.stringify([input.bays, [...(input.fixtures ?? [])]])
+  const lostWith = (keep: IJob[]): Set<number> => {
+    const riding = [...aboard.filter((j) => !dropping.has(j.idx)), ...spot.forced, ...keep]
+    // future drops unknown yet; deliver by rank
+    const home = [...new Set(riding.map((j) => j.dest))].sort((a, b) => rankOf(a) - rankOf(b))
+    const stop = (node: number, pick: IJob[], drop: number[]): PlannedStop => ({
+      node,
+      pickJobs: pick.map((j) => j.idx),
+      dropJobs: drop,
+      loadAfter: 0,
+      trip: 0
+    })
+    const stops = [
+      ...since,
+      stop(spot.node, [...spot.forced, ...keep], [...dropping]),
+      ...home.map((d) => stop(d, [], riding.filter((j) => j.dest === d).map((j) => j.idx)))
+    ]
+    const events = passEvents(stops, all, preload)
+    const key = JSON.stringify([hold, input.gap, events.map((e) => [e.load.map((b) => [b.id, b.size, b.stopIdx]), e.drop])])
+    const hit = verdicts.get(key)
+    if (hit) return hit
+    const plan = planHold(input.bays as CargoGrid[], events, { fixtures: input.fixtures, gap: input.gap })
+    const lost = new Set<number>()
+    for (const s of plan.snaps) for (const b of s.unplaced) lost.add(Number(b.id.split('#')[0]))
+    // conceded isn't a clean fit
+    for (const c of plan.concessions) lost.add(Number(c.boxId.split('#')[0]))
+    if (verdicts.size >= VERDICT_CAP) verdicts.delete(verdicts.keys().next().value as string)
+    verdicts.set(key, lost)
+    return lost
+  }
+  let base: Set<number> | null = null
+  const keep = loads.slice()
+  while (keep.length) {
+    const lost = lostWith(keep)
+    if (!lost.size) break
+    const mine = keep.filter((j) => lost.has(j.idx))
+    if (mine.length) {
+      for (const j of mine) keep.splice(keep.indexOf(j), 1)
+      continue
+    }
+    // already homeless before these loads
+    base = base ?? lostWith([])
+    if ([...lost].every((j) => (base as Set<number>).has(j))) break
+    keep.shift()
+  }
+  return keep
+}
+
+// grid checks each pickup, then the whole walk
 function planMultiTrip(input: RouteInput): RouteResult {
   const { dist } = input
   const cap = input.capacity
   const all = indexedJobs(input.jobs)
   // cargo already on the ship is proven cargo, never unfittable
   const aboardSet = input.aboard ?? new Set<number>()
-  const baseUnfittable = all.filter((j) => j.scu > cap && !aboardSet.has(j.idx)).map((j) => j.idx)
-  const byIdx = new Map(all.filter((j) => j.scu <= cap || aboardSet.has(j.idx)).map((j) => [j.idx, j]))
+  const tooBig = oversized(input, cap)
+  const baseUnfittable = all.filter((j) => tooBig(j) && !aboardSet.has(j.idx)).map((j) => j.idx)
+  const byIdx = new Map(all.filter((j) => !tooBig(j) || aboardSet.has(j.idx)).map((j) => [j.idx, j]))
   const seeded = [...aboardSet].flatMap((i) => byIdx.get(i) ?? [])
   const grabbed = input.grabbed ?? new Set<number>()
   const cityToLeo = input.cityToLeo
@@ -450,13 +526,8 @@ function planMultiTrip(input: RouteInput): RouteResult {
     let peak = load
     let trip = 0
     let started = seeded.length > 0
-
-    const oracle = input.bays ? holdOracle(input.bays, input.fixtures) : null
-    if (oracle && seeded.length) {
-      const ranked = [...new Set(seeded.map((j) => j.dest))].sort((a, b) => dist[cur][a] - dist[cur][b])
-      const rankMap = new Map(ranked.map((d, i) => [d, i]))
-      oracle.take(oracleJobs(seeded), (dest) => rankMap.get(dest) ?? ranked.length)
-    }
+    // stops since the hold was last empty
+    let since = 0
     const cityBusy = (c: number): boolean =>
       aboard.some((j) => j.dest === c) ||
       [...pending].some((i) => (byIdx.get(i) as IJob).pickup === c)
@@ -518,18 +589,11 @@ function planMultiTrip(input: RouteInput): RouteResult {
       }
       if (!best) break
 
-      // bump the biggest loads until the rest fit the live hold
-      if (oracle && best.loads.length) {
-        const remain = aboard.filter((j) => !best!.drops.some((d) => d.idx === j.idx))
-        // rank by distance, like the grid
-        const ranked = [...new Set([...remain, ...best.loads].map((j) => j.dest))].sort(
-          (a, b) => dist[best!.L][a] - dist[best!.L][b]
-        )
-        const rankMap = new Map(ranked.map((d, i) => [d, i]))
-        const rankOf = (dest: number): number => rankMap.get(dest) ?? ranked.length
-        const dropping = new Set(best.drops.map((j) => j.idx))
-        const keep = best.loads.slice()
-        while (keep.length && !oracle.canTake(oracleJobs(keep), rankOf, dropping)) keep.shift()
+      if (input.bays && best.loads.length) {
+        const L = best.L
+        // nearest home first, like the grid
+        const spot = { node: L, drops: best.drops, forced: best.forced }
+        const keep = seatable(input, all, stops.slice(since), since ? [] : seeded, spot, aboard, best.loads, (d) => dist[L][d])
         // nothing fits: drop unfittable, else deliver first
         if (!keep.length && !best.drops.length && !best.forced.length) {
           if (!aboard.length) {
@@ -568,7 +632,6 @@ function planMultiTrip(input: RouteInput): RouteResult {
         const dropped = new Set(best.drops.map((j) => j.idx))
         for (let i = aboard.length - 1; i >= 0; i--)
           if (dropped.has(aboard[i].idx)) aboard.splice(i, 1)
-        oracle?.release(dropJobs)
       }
 
       const pickJobs: number[] = []
@@ -576,15 +639,6 @@ function planMultiTrip(input: RouteInput): RouteResult {
       if (boarding.length) {
         if (started && load === 0) trip++
         started = true
-        if (oracle) {
-          const ranked = [...new Set([...aboard, ...boarding].map((j) => j.dest))].sort(
-            (a, b) => dist[best!.L][a] - dist[best!.L][b]
-          )
-          const rankMap = new Map(ranked.map((d, i) => [d, i]))
-          const rankOf = (dest: number): number => rankMap.get(dest) ?? ranked.length
-          if (best.loads.length) oracle.take(oracleJobs(best.loads), rankOf)
-          if (best.forced.length) oracle.take(oracleJobs(best.forced), rankOf, best.loads.length > 0)
-        }
         for (const j of boarding) {
           load += j.scu
           aboard.push(j)
@@ -594,6 +648,7 @@ function planMultiTrip(input: RouteInput): RouteResult {
       }
       if (load > peak) peak = load
       stops.push({ node: best.L, pickJobs, dropJobs, loadAfter: load, trip })
+      if (!load) since = stops.length
       cur = best.L
     }
 
@@ -605,7 +660,7 @@ function planMultiTrip(input: RouteInput): RouteResult {
     const late = new Set<number>()
     let best = { walk, homeless: Number.MAX_SAFE_INTEGER }
     for (let round = 0; ; round++) {
-      const plan = planHold(input.bays, passEvents(walk.stops, all, seeded), { fixtures: input.fixtures })
+      const plan = planHold(input.bays, passEvents(walk.stops, all, seeded), { fixtures: input.fixtures, gap: input.gap })
       const bad = new Set<number>()
       for (const s of plan.snaps) for (const b of s.unplaced) bad.add(Number(b.id.split('#')[0]))
       // these load regardless of room
@@ -656,16 +711,15 @@ function planManual(input: RouteInput): RouteResult {
   const all = indexedJobs(input.jobs)
   // cargo already aboard skips its pickup and is proven to fit, oversized or not
   const aboardSet = input.aboard ?? new Set<number>()
-  const unfittable = all.filter((j) => j.scu > cap && !aboardSet.has(j.idx)).map((j) => j.idx)
-  const byIdx = new Map(all.filter((j) => j.scu <= cap || aboardSet.has(j.idx)).map((j) => [j.idx, j]))
+  const tooBig = oversized(input, cap)
+  const unfittable = all.filter((j) => tooBig(j) && !aboardSet.has(j.idx)).map((j) => j.idx)
+  const byIdx = new Map(all.filter((j) => !tooBig(j) || aboardSet.has(j.idx)).map((j) => [j.idx, j]))
   const pending = new Set(byIdx.keys())
   const seeded = [...aboardSet].flatMap((i) => byIdx.get(i) ?? [])
   const grabbed = input.grabbed ?? new Set<number>()
   const pinned = input.pinned ?? new Map<number, number>()
   for (const j of seeded) pending.delete(j.idx)
   const aboard: IJob[] = [...seeded]
-  const oracle = input.bays ? holdOracle(input.bays) : null
-  if (oracle && seeded.length) oracle.take(oracleJobs(seeded), rankOf)
   let load = seeded.reduce((a, j) => a + j.scu, 0)
   let cur = input.start ?? visits[0] ?? 0
   let total = 0
@@ -673,6 +727,8 @@ function planManual(input: RouteInput): RouteResult {
   let trip = 0
   let started = seeded.length > 0
   const stops: PlannedStop[] = []
+  // stops since the hold was last empty
+  let since = 0
 
   const deferred = input.deferred ?? new Set<number>()
   const nonDeferredLeft = (): boolean =>
@@ -707,10 +763,10 @@ function planManual(input: RouteInput): RouteResult {
           free -= j.scu
         }
       }
-      // bump the biggest until the rest fit the live hold
-      if (oracle && loads.length) {
-        const dropping = new Set(drops.map((j) => j.idx))
-        while (loads.length && !oracle.canTake(oracleJobs(loads), rankOf, dropping)) loads.shift()
+      if (input.bays && loads.length) {
+        const spot = { node: L, drops, forced }
+        const keep = seatable(input, all, stops.slice(since), since ? [] : seeded, spot, aboard, loads, rankOf)
+        loads.splice(0, loads.length, ...keep)
       }
       if (!drops.length && !loads.length && !forced.length) continue
 
@@ -728,14 +784,11 @@ function planManual(input: RouteInput): RouteResult {
         const dropped = new Set(dropJobs)
         for (let i = aboard.length - 1; i >= 0; i--)
           if (dropped.has(aboard[i].idx)) aboard.splice(i, 1)
-        oracle?.release(dropJobs)
       }
       const pickJobs: number[] = []
       if (boarding.length) {
         if (started && load === 0) trip++
         started = true
-        if (loads.length) oracle?.take(oracleJobs(loads), rankOf)
-        if (forced.length) oracle?.take(oracleJobs(forced), rankOf, loads.length > 0)
         for (const j of boarding) {
           load += j.scu
           aboard.push(j)
@@ -762,6 +815,7 @@ function planManual(input: RouteInput): RouteResult {
           deferJobs
         })
       }
+      if (!load) since = stops.length
       cur = L
       progressed = true
     }
@@ -794,52 +848,54 @@ const empty = (): RouteResult => ({
   unfittable: []
 })
 
-// a pass's stops as load/drop events the layout engine can judge
-function passEvents(stops: PlannedStop[], jobs: IJob[], preload?: IJob[]): LoadEvent[] {
+// the walk as the grid loads it
+function passEvents(stops: PlannedStop[], jobs: IJob[], preload: IJob[] = []): LoadEvent[] {
   const byIdx = new Map(jobs.map((j) => [j.idx, j]))
-  const rank = new Map<number, number>()
-  for (const s of stops) if (s.dropJobs.length && !rank.has(s.node)) rank.set(s.node, rank.size)
-  const events = stops.map((s) => {
-    const load: PackBox[] = []
+  // an objective numbers by its first drop, as the grid does
+  const num = new Map<number, number>()
+  const depth = new Map<number, number>()
+  let n = 0
+  for (const s of stops) {
+    if (!s.dropJobs.length) continue
+    for (const ji of s.dropJobs) {
+      const g = byIdx.get(ji)?.group
+      if (g !== undefined && !num.has(g)) num.set(g, n)
+    }
+    if (!depth.has(s.node)) depth.set(s.node, depth.size)
+    n++
+  }
+  const boxesOf = (list: IJob[]): PackBox[] =>
+    list.flatMap((j) =>
+      j.boxes.map((size, k) => ({ id: `${j.idx}#${k}`, size, color: '', dest: '', stopIdx: num.get(j.group) ?? n }))
+    )
+  const events: LoadEvent[] = []
+  if (preload.length) events.push({ load: boxesOf(preload), drop: [] })
+  // drops land a step late, as the grid does
+  let leaving: string[] = []
+  for (const s of stops) {
+    if (s.dropJobs.length) {
+      events.push({ load: [], drop: leaving })
+      leaving = s.dropJobs.flatMap((ji) => (byIdx.get(ji)?.boxes ?? []).map((_, k) => `${ji}#${k}`))
+    }
+    const byDest = new Map<number, IJob[]>()
     for (const ji of s.pickJobs) {
       const j = byIdx.get(ji) as IJob
-      j.boxes.forEach((size, k) =>
-        load.push({
-          id: `${ji}#${k}`,
-          size,
-          color: '',
-          dest: '',
-          stopIdx: rank.get(j.dest) ?? rank.size
-        })
-      )
+      ;(byDest.get(j.dest) ?? byDest.set(j.dest, []).get(j.dest)!).push(j)
     }
-    const drop: string[] = []
-    for (const ji of s.dropJobs) {
-      const j = byIdx.get(ji) as IJob
-      j.boxes.forEach((_, k) => drop.push(`${ji}#${k}`))
+    const dests = [...byDest.keys()].sort((a, b) => (depth.get(b) ?? -1) - (depth.get(a) ?? -1))
+    for (const d of dests) {
+      events.push({ load: boxesOf(byDest.get(d) as IJob[]), drop: leaving })
+      leaving = []
     }
-    return { load, drop }
-  })
-  // preload counts as one event so the judge sees a truly full ship
-  if (preload?.length) {
-    const load: PackBox[] = []
-    for (const j of preload)
-      j.boxes.forEach((size, k) =>
-        load.push({ id: `${j.idx}#${k}`, size, color: '', dest: '', stopIdx: rank.get(j.dest) ?? rank.size })
-      )
-    return [{ load, drop: [] }, ...events]
   }
   return events
 }
 
 // does every box across the pass find a home; a stray unplaced one fails it
-function singlePassPacks(
-  stops: PlannedStop[],
-  jobs: IJob[],
-  bays: CargoGrid[],
-  fixtures?: ReadonlyMap<string, Placement>
-): boolean {
-  return planHold(bays, passEvents(stops, jobs), { fixtures }).snaps.every((s) => s.unplaced.length === 0)
+function singlePassPacks(stops: PlannedStop[], jobs: IJob[], input: RouteInput): boolean {
+  return planHold(input.bays ?? [], passEvents(stops, jobs), { fixtures: input.fixtures, gap: input.gap }).snaps.every(
+    (s) => s.unplaced.length === 0
+  )
 }
 
 // folds a later fetch-only visit into an earlier one of the same node when it fits; fewer stops beats distance
@@ -852,7 +908,7 @@ function pullForward(res: RouteResult, input: RouteInput): RouteResult {
   let budget = 7
   const judge = (stops: PlannedStop[]): { lost: number; conc: number } => {
     judges++
-    const plan = planHold(input.bays!, passEvents(stops, jobs), { fixtures: input.fixtures })
+    const plan = planHold(input.bays!, passEvents(stops, jobs), { fixtures: input.fixtures, gap: input.gap })
     const ids = new Set<string>()
     for (const s of plan.snaps) for (const b of s.unplaced) ids.add(b.id)
     return { lost: ids.size, conc: plan.concessions.length }
@@ -950,7 +1006,7 @@ function solveRoute(input: RouteInput): RouteResult {
   const single = bestOrder(input)
   if (single) {
     const mat = materialize(single.order, jobs, input.dist)
-    if (!input.bays || singlePassPacks(mat.stops, jobs, input.bays, input.fixtures)) {
+    if (!input.bays || singlePassPacks(mat.stops, jobs, input)) {
       return {
         order: single.order,
         stops: mat.stops,

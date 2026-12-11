@@ -847,104 +847,21 @@ function extractIssues(bays: BayCtx[], slots: Slot[], step: number): Strand[] {
   }
 }
 
-// live fit oracle for the route walk; same physics as planHold but clean/lift-tier only, no dig concessions
-export interface OracleJob {
-  id: number
-  dest: number
-  boxes: number[]
-}
-
-export interface HoldOracle {
-  canTake(jobs: OracleJob[], rankOf: (dest: number) => number, dropping?: ReadonlySet<number>): boolean
-  /** joinPrev keeps this take on the same stop as the previous one */
-  take(jobs: OracleJob[], rankOf: (dest: number) => number, joinPrev?: boolean): boolean
-  release(jobIds: number[]): void
-}
-
-const FUT = 1 << 20
-
-export function holdOracle(grids: CargoGrid[], fixtures?: ReadonlyMap<string, Placement>): HoldOracle {
-  const bays = grids.filter((g) => g.autoLoad !== false).map((g, i) => bayCtx(g, i))
-  let slots: Slot[] = []
-  if (fixtures) {
-    const byId = new Map(bays.map((b) => [b.grid.id, b]))
-    for (const [, p] of fixtures) {
-      const bay = byId.get(p.gridId)
-      if (!bay) continue
-      const s = fromPlacement(bay, p, -1, NEVER, true)
-      s.fixture = true
-      slots.push(s)
+/** whether a box of this size fits an empty hold at all */
+export function seatsAlone(grids: CargoGrid[], fixtures?: ReadonlyMap<string, Placement>): (size: number) => boolean {
+  const seen = new Map<number, boolean>()
+  return (size) => {
+    let ok = seen.get(size)
+    if (ok === undefined) {
+      const load = [{ id: '0', size, color: '', dest: '', stopIdx: 0 }]
+      ok = !planHold(grids, [{ load, drop: [] }], { fixtures }).snaps[0]?.unplaced.length
+      seen.set(size, ok)
     }
-  }
-  const byJob = new Map<number, Slot[]>()
-  let seq = 0
-  const rungs: Array<{ gap: number; relax: Relax }> = [
-    { gap: 0, relax: {} },
-    { gap: 0, relax: { aside: true } },
-    { gap: 0, relax: { peel: true, aside: true } }
-  ]
-
-  const placeAll = (
-    jobs: OracleJob[],
-    rankOf: (dest: number) => number,
-    dropping?: ReadonlySet<number>
-  ): Slot[][] | null => {
-    const gone = new Set<Slot>()
-    if (dropping) for (const id of dropping) for (const s of byJob.get(id) ?? []) gone.add(s)
-    const work = slots.filter((s) => !gone.has(s))
-    for (const s of work) if (!s.anchor) s.drop = FUT + rankOf(s.stop)
-    const placed: Slot[][] = []
-    for (const job of jobs) {
-      const mine: Slot[] = []
-      const sizes = [...job.boxes].sort((a, b) => b - a)
-      const drop = FUT + rankOf(job.dest)
-      const rivalsOf = rivalsByBay(bays, work, seq, drop)
-      for (let k = 0; k < sizes.length; k++) {
-        const box: PackBox = { id: `o${job.id}#${k}`, size: sizes[k], color: '', dest: '', stopIdx: job.dest }
-        const probe: Slot = {
-          box, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0,
-          load: seq, drop, stop: job.dest, anchor: false
-        }
-        let got: Slot | null = null
-        outer: for (const rung of rungs)
-          for (const bay of bays) {
-            got = bestFace(bay, rivalsOf.get(bay.idx)!, probe, rung.gap, rung.relax)?.slot ?? null
-            if (got) break outer
-          }
-        if (!got) return null
-        work.push(got)
-        mine.push(got)
-        if (windowsOverlap(got, probe)) rivalsOf.get(got.bay)?.push(got)
-      }
-      placed.push(mine)
-    }
-    return placed
-  }
-
-  return {
-    canTake: (jobs, rankOf, dropping) => placeAll(jobs, rankOf, dropping) !== null,
-    take(jobs, rankOf, joinPrev) {
-      const placed = placeAll(jobs, rankOf)
-      if (!placed) return false
-      if (!joinPrev) seq++
-      jobs.forEach((job, i) => {
-        byJob.set(job.id, placed[i])
-        slots.push(...placed[i])
-      })
-      return true
-    },
-    release(jobIds) {
-      const gone = new Set<Slot>()
-      for (const id of jobIds) {
-        for (const s of byJob.get(id) ?? []) gone.add(s)
-        byJob.delete(id)
-      }
-      slots = slots.filter((s) => !gone.has(s))
-    }
+    return ok
   }
 }
 
-/** Stor-All crates as the fixtures input planHold and holdOracle take */
+/** Stor-All crates as the fixtures input planHold takes */
 export function fixtureMap(
   crates: ReadonlyArray<{ id: string; size: number; gridId: string; x: number; y: number; z: number; w: number; l: number; h: number }>
 ): Map<string, Placement> {

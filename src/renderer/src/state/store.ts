@@ -667,7 +667,8 @@ export const useStore = create<StoreState>((set, get, api) => {
       crates?.length ? fixtureMap(crates) : undefined,
       grabbedObjectives.length ? new Set(grabbedObjectives) : undefined,
       looseBoxes.length ? new Map(looseBoxes.map((k) => [k, looseAt[k] ?? ''])) : undefined,
-      Object.keys(pins).length ? new Map(Object.entries(pins)) : undefined
+      Object.keys(pins).length ? new Map(Object.entries(pins)) : undefined,
+      settings.spaceDeliveryPiles ? 1 : 0
     ]
   }
   const fitOf = (plan: RoutePlan): HoldFit => {
@@ -717,7 +718,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       worker.postMessage({ id, args })
     })
   const routeInputs = (s: StoreState): unknown[] => [
-    s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(),
+    s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(), s.settings.spaceDeliveryPiles,
     s.startLocation, s.currentLocation, s.isRouteAuto, s.stopOrder, s.visitPins, s.deferredObjectives,
     s.grabbedObjectives, s.looseBoxes, s.looseAt, s.storAlls
   ]
@@ -1441,6 +1442,9 @@ export const useStore = create<StoreState>((set, get, api) => {
         persist()
         get().clearAllPickedUp()
         scheduleReroute()
+      } else if (!!patch.spaceDeliveryPiles !== !!prev.spaceDeliveryPiles && patch.spaceDeliveryPiles !== undefined) {
+        // spacing changes what fits, not the order
+        scheduleReroute(get().stopOrder)
       }
     },
 
