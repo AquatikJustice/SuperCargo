@@ -1537,6 +1537,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       const prev = get().settings
       const settings = await window.supercargo.setSettings(patch)
       set({ settings })
+      if (patch.spaceDeliveryPiles !== undefined) pushCrew()
       // ship/modules set the hold
       const shipChanged = patch.activeShip !== undefined && patch.activeShip !== prev.activeShip
       const modulesChanged =
