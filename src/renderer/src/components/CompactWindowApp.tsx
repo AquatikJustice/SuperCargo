@@ -55,7 +55,7 @@ export default function CompactWindowApp(): React.ReactElement {
     return filterDeferredSteps(mainSteps, new Set(deferredObjectives), (id) => tickedObj.has(id), new Set(grabbedObjectives))
   }, [driven, mainSteps, liveSteps, deferredObjectives, tickedObj, grabbedObjectives])
 
-  // the saved route keeps finished stops; off the walk, start at the first open one
+  // the saved route keeps finished stops
   const firstOpen = useMemo(() => {
     const obj = new Map(contracts.flatMap((c) => c.objectives.map((o) => [o.id, o] as const)))
     const handed = (id: string): boolean => !!obj.get(id)?.delivered || obj.get(id)?.turnedInScu !== undefined

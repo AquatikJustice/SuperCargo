@@ -438,7 +438,7 @@ export function buildLoadEvents(
   const aboard = new Map<string, Set<string>>()
   // a delivered box never boards again; a later trip's chunk is other boxes
   const boarded = new Set<string>()
-  // the boxes the route planned, then by scu biggest first; a stale breakdown must never drop cargo (release mirrors this)
+  // planned boxes, then biggest; never drops cargo; release mirrors it
   const take = (objId: string, scu: number, sizes: number[] = []): PackBox[] => {
     const have = aboard.get(objId) ?? new Set<string>()
     const got: PackBox[] = []

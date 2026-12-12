@@ -191,7 +191,7 @@ export interface GridPlanInput {
   gap: boolean
 }
 
-/** what the grid draws, start to finish */
+/** everything the grid draws */
 export interface GridPlan {
   steps: LoadingStep[]
   pack: HoldPack | null

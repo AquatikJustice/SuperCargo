@@ -95,7 +95,7 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  // same policy in dev, plus vite's inline hmr preamble; troika lays out labels in blob workers
+  // dev adds vite's inline hmr; blob: is troika's label workers
   const script = app.isPackaged ? "script-src 'self' blob:" : "script-src 'self' 'unsafe-inline' blob:"
   session.defaultSession.webRequest.onHeadersReceived((details, done) => {
     done({
