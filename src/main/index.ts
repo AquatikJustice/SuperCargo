@@ -95,14 +95,14 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  // same policy in dev, plus vite's inline hmr preamble
-  const script = app.isPackaged ? "script-src 'self'" : "script-src 'self' 'unsafe-inline'"
+  // same policy in dev, plus vite's inline hmr preamble; troika lays out labels in blob workers
+  const script = app.isPackaged ? "script-src 'self' blob:" : "script-src 'self' 'unsafe-inline' blob:"
   session.defaultSession.webRequest.onHeadersReceived((details, done) => {
     done({
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; ${script}`
+          `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; ${script}`
         ]
       }
     })
