@@ -5,10 +5,10 @@ import { OrbitControls, Text, RoundedBox, Edges } from '@react-three/drei'
 import sairaFont from '@fontsource/saira/files/saira-latin-600-normal.woff?url'
 import jetbrainsFont from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff?url'
 import { useStore } from '../state/store'
-import { C, F, GLOW, fmt, stopColor } from '../theme'
+import { C, F, GLOW, fmt } from '../theme'
 import { packBoxes, pickupVisitKey, objectiveStops } from '../state/manifest'
 import { aboardAt, buildLoadingSteps, buildLoadEvents, filterDeferredSteps, followRouteSteps, loadProfile, stepsSig, withStartStep, type LoadingStep } from '../state/loading'
-import { firstTripBudget } from '../state/route'
+import { aboardIds, axOf, boxKey, extentsFor, holdPack, objMetaOf, tickedIds, tripBoxes, tripPlan, walkSteps, withDropSeq, type Ax, type PackEnv } from '../state/gridPlan'
 import { splitDestination } from '../data/stations'
 import { gridsFor, shipFrame, shipAnchored, offGridFor, type CargoGrid } from '@shared/cargoGrids'
 import type { BayDir, RouteLoadLine } from '@shared/types'
@@ -16,7 +16,6 @@ import { packCargo, provePeel, type Placement, type PackBox } from '@shared/pack
 import { setAsideToUnload, looseSummary, bucketDecision, type SetAside, type BucketDecision } from '@shared/loadout'
 import { listBreakdown, boxList } from '@shared/box'
 import { fixtureMap, planHold, seatsAlone } from '@shared/hold'
-import { packRun } from '@shared/walkPack'
 import { BOX_DIMS } from '@shared/boxGeometry'
 import type { FrozenBox, GridView, LoadedPin, StorAllCrate, BoxAllocation } from '@shared/types'
 import { Btn, ScuInput, useCanEdit } from '../components/ui'
@@ -140,8 +139,6 @@ function ViewCapture({ into }: { into: React.MutableRefObject<View | null> }): n
   return null
 }
 
-type Ax = 0 | 1 | 2
-const axOf = (c: string): Ax => (c === 'x' ? 0 : c === 'y' ? 1 : 2)
 const sizeOf = (g: CargoGrid): [number, number, number] => [g.w, g.h, g.l]
 
 interface Cell {
@@ -190,21 +187,6 @@ function groundedSet(cells: Cell[], gridById: Map<string, CargoGrid>, pre?: Read
     }
   }
   return grounded
-}
-
-// held box extents: h off the floor face, l on exit axis, w on the rest
-function extentsFor(g: CargoGrid, dims: { w: number; l: number; h: number }, rotated: boolean): [number, number, number] {
-  const floor = g.floor ?? 'y-'
-  const up = axOf(floor[0])
-  const depth = g.exit && axOf(g.exit.axis) !== up ? axOf(g.exit.axis) : up === 2 ? 0 : 2
-  const cross = (3 - up - depth) as Ax
-  // skip rotation when the cross axis points up, would stand the box on end
-  const rot = rotated && cross !== 1
-  const ext: [number, number, number] = [0, 0, 0]
-  ext[up] = dims.h
-  ext[depth] = rot ? dims.w : dims.l
-  ext[cross] = rot ? dims.l : dims.w
-  return ext
 }
 
 type BoxMode = 'normal' | 'current' | 'loaded' | 'future'
@@ -597,26 +579,6 @@ function GridShell({
 
 type ThreeEvent = { nativeEvent: PointerEvent; stopPropagation: () => void }
 
-type ObjMeta = Map<string, { contractId: string; destination: string }>
-
-function freezeBox(objMeta: ObjMeta, box: PackBox, p?: Placement): FrozenBox {
-  const meta = objMeta.get(box.objectiveId ?? '')
-  return {
-    id: `${meta?.contractId ?? ''}:${box.objectiveId}:${box.slot}`,
-    size: box.size,
-    color: box.color,
-    dest: box.dest,
-    commodity: box.commodity ?? '',
-    stopIdx: box.stopIdx,
-    contractId: meta?.contractId ?? '',
-    objectiveId: box.objectiveId ?? '',
-    destination: meta?.destination ?? '',
-    delivered: false,
-    slot: box.slot,
-    ...(p ? { gridId: p.gridId, x: p.x, y: p.y, z: p.z, w: p.w, l: p.l, h: p.h, rotated: p.rotated } : {})
-  }
-}
-
 export default function CargoGridPage(): React.ReactElement {
   const contracts = useStore((s) => s.contracts)
   const order = useStore((s) => s.order)
@@ -655,15 +617,8 @@ export default function CargoGridPage(): React.ReactElement {
   // numbered by drop-off, in route order
   const { num: dropNum, color: objColor } = useMemo(() => objectiveStops(route), [route])
 
-  const applyDropSeq = <T extends { objectiveId?: string; stopIdx: number; color: string }>(
-    boxes: T[]
-  ): T[] => {
-    if (!dropNum.size) return boxes
-    return boxes.map((b) => {
-      const n = b.objectiveId != null ? dropNum.get(b.objectiveId) : undefined
-      return n == null ? b : { ...b, stopIdx: n, color: stopColor(n) }
-    })
-  }
+  const applyDropSeq = <T extends { objectiveId?: string; stopIdx: number; color: string }>(boxes: T[]): T[] =>
+    withDropSeq(boxes, dropNum)
   // in store so nav survives
   const loading = useStore((s) => s.loadingActive)
   const setLoading = useStore((s) => s.setLoadingActive)
@@ -716,17 +671,17 @@ export default function CargoGridPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, frozenSteps, frozenBoxes, contracts, order, liveSteps, startLocation])
   const deferredObjectives = useStore((s) => s.deferredObjectives)
-  const tickedObj = useMemo(
-    () => new Set(contracts.flatMap((c) => c.objectives.filter((o) => o.pickedUpAt?.length).map((o) => o.id))),
-    [contracts]
-  )
-  // live steps already route deferred cargo later; frozen walk prunes it here
+  const tickedObj = useMemo(() => tickedIds(contracts), [contracts])
   const grabbedObjectives = useStore((s) => s.grabbedObjectives)
   const setObjectiveGrabbed = useStore((s) => s.setObjectiveGrabbed)
-  const loadSteps = useMemo(() => {
-    if (!frozenSteps) return liveSteps
-    return filterDeferredSteps(frozenSteps, new Set(deferredObjectives), (id) => tickedObj.has(id), new Set(grabbedObjectives))
-  }, [frozenSteps, liveSteps, deferredObjectives, tickedObj, grabbedObjectives])
+  const crewRole = useStore((s) => s.crew.role)
+  const leaderPlan = useStore((s) => s.leaderPlan)
+  // a member draws the leader's plan, never their own
+  const mirrored = crewRole === 'member' ? leaderPlan : null
+  const loadSteps = useMemo(
+    () => mirrored?.steps ?? walkSteps(frozenSteps, liveSteps, deferredObjectives, tickedObj, grabbedObjectives),
+    [mirrored, frozenSteps, liveSteps, deferredObjectives, tickedObj, grabbedObjectives]
+  )
   // deferred pickups leave the walk, so undo lives off-step
   const deferredLabels = useMemo(() => {
     const base = frozenSteps ?? liveSteps
@@ -775,9 +730,6 @@ export default function CargoGridPage(): React.ReactElement {
 
   const clearLoadedPin = useStore((s) => s.clearLoadedPin)
 
-  // stable across re-minted pk-ids
-  const boxKey = (b: { objectiveId?: string; slot?: number }): string => `${b.objectiveId}#${b.slot}`
-
   const looseBoxes = useStore((s) => s.looseBoxes)
   const setBoxLoose = useStore((s) => s.setBoxLoose)
   const looseSpots = useStore((s) => s.looseSpots)
@@ -793,61 +745,27 @@ export default function CargoGridPage(): React.ReactElement {
   const removeStorAll = useStore((s) => s.removeStorAll)
   const crates = useMemo(() => storAlls[activeShip] ?? [], [storAlls, activeShip])
   const fixtures = useMemo(() => (crates.length ? fixtureMap(crates) : undefined), [crates])
-  const packEnvRef = useRef<{
-    events: ReturnType<typeof buildLoadEvents>
-    looseIds: Set<string>
-    pins: Map<string, Placement>
-    source: PackBox[]
-  } | null>(null)
-  // already aboard, pins never move
-  const aboardObjectives = useMemo(
-    () =>
-      new Set(
-        contracts.flatMap((c) =>
-          c.objectives
-            .filter((o) => (o.pickedUpAt?.length ?? 0) > 0 && !o.delivered && o.turnedInScu === undefined)
-            .map((o) => o.id)
-        )
-      ),
-    [contracts]
-  )
+  const packEnvRef = useRef<PackEnv | null>(null)
+  const aboardObjectives = useMemo(() => aboardIds(contracts), [contracts])
   const loadingPack = useMemo(() => {
-    if (!loadSteps.length) return null
-    const source = frozenBoxes ?? applyDropSeq(packBoxes(contracts, order, true) as PackBox[])
-    const events = buildLoadEvents(loadSteps, source, aboardObjectives)
-    const looseIds = new Set(source.filter((b) => looseBoxes.includes(boxKey(b))).map((b) => b.id))
-    // aboard cargo is locked where it loaded; re-plan packs around it, per bay floor axis
-    const pins = new Map<string, Placement>()
-    for (const b of source) {
-      const lp = loadedPins[boxKey(b)]
-      const dims = BOX_DIMS[b.size]
-      if (!lp || !dims) continue
-      const g = grids.find((x) => x.id === lp.gridId)
-      const ext =
-        lp.w && lp.h && lp.l
-          ? ([lp.w, lp.h, lp.l] as [number, number, number])
-          : g
-            ? extentsFor(g, dims, lp.rotated)
-            : ([lp.rotated ? dims.l : dims.w, dims.h, lp.rotated ? dims.w : dims.l] as [number, number, number])
-      pins.set(b.id, { box: b, gridId: lp.gridId, x: lp.x, y: lp.y, z: lp.z, w: ext[0], l: ext[2], h: ext[1], rotated: lp.rotated })
-    }
-    const whole = planHold(grids, events, {
-      loose: looseIds,
-      pins: pins.size ? pins : undefined,
+    if (mirrored) return mirrored.pack
+    const held = holdPack({
+      steps: loadSteps,
+      frozenBoxes,
+      contracts,
+      order,
+      num: dropNum,
+      aboard: aboardObjectives,
+      loose: looseBoxes,
+      loadedPins,
+      grids,
       fixtures,
-      gap: spaceDeliveryPiles ? 1 : 0
+      gap: spaceDeliveryPiles
     })
-    const raw = whole.snaps
     // commitDrag probes hypothetical pins against this exact env
-    packEnvRef.current = { events, looseIds, pins, source }
-    const snaps = raw.map((s) => ({
-      placements: s.placements,
-      unplaced: s.unplaced,
-      loose: s.loose,
-      count: s.placements.length + s.unplaced.length
-    }))
-    return { snaps, stepBoxes: events.map((e) => e.load), conc: whole.concessions.length }
-  }, [loadSteps, grids, contracts, order, frozenBoxes, looseBoxes, loadedPins, fixtures, spaceDeliveryPiles, aboardObjectives])
+    packEnvRef.current = held?.env ?? null
+    return held?.pack ?? null
+  }, [mirrored, loadSteps, grids, contracts, order, dropNum, frozenBoxes, looseBoxes, loadedPins, fixtures, spaceDeliveryPiles, aboardObjectives])
 
   // pickup key per aboard box, so a frozen pin matches a hand-placed one
   const pickupKeyById = useMemo(() => {
@@ -860,55 +778,13 @@ export default function CargoGridPage(): React.ReactElement {
     return m
   }, [loadingPack, loadSteps])
 
-  const budgetBoxes = (
-    all: ReturnType<typeof packBoxes>,
-    budgetFor: (id: string) => number
-  ): ReturnType<typeof packBoxes> => {
-    const used = new Map<string, number>()
-    return all.filter((b) => {
-      const budget = budgetFor(b.objectiveId)
-      if (budget === Infinity) return true
-      if (budget <= 0) return false
-      const u = used.get(b.objectiveId) ?? 0
-      if (u + b.size > budget) return false
-      used.set(b.objectiveId, u + b.size)
-      return true
-    })
-  }
-
-  // first-trip scope, not over capacity
-  const tripBudget = useMemo(() => (route ? firstTripBudget(route) : null), [route])
-  const livePack = useMemo(() => {
-    const all = packBoxes(contracts, order)
-    return applyDropSeq(tripBudget ? budgetBoxes(all, tripBudget) : all)
-  }, [contracts, order, tripBudget, dropNum])
-
-  const objMeta = useMemo(() => {
-    const m = new Map<string, { contractId: string; destination: string }>()
-    for (const c of contracts) for (const o of c.objectives) m.set(o.id, { contractId: c.id, destination: o.destination })
-    return m
-  }, [contracts])
-
-  const plan = useMemo<FrozenBox[]>(() => {
-    const boxes = livePack as PackBox[]
-    const { homes } = packRun(grids, boxes, { gap: spaceDeliveryPiles ? 1 : 0, fixtures })
-    return boxes.map((b) => freezeBox(objMeta, b, homes.get(b.id)))
-  }, [livePack, grids, objMeta, spaceDeliveryPiles, fixtures])
-  // what the leader sees, hand-moves included
-  const setCrewBoxes = useStore((s) => s.setCrewBoxes)
-  const crewRole = useStore((s) => s.crew.role)
+  const livePack = useMemo(() => tripBoxes(contracts, order, route, dropNum), [contracts, order, route, dropNum])
+  const objMeta = useMemo(() => objMetaOf(contracts), [contracts])
+  const plan = useMemo<FrozenBox[]>(
+    () => mirrored?.plan ?? tripPlan(livePack, grids, objMeta, spaceDeliveryPiles, fixtures),
+    [mirrored, livePack, grids, objMeta, spaceDeliveryPiles, fixtures]
+  )
   const canEdit = crewRole !== 'member'
-  useEffect(() => {
-    if (crewRole !== 'leader') return
-    const snap = loading && loadingPack ? loadingPack.snaps[loadIdx] : null
-    if (!snap) {
-      setCrewBoxes(plan)
-      return
-    }
-    const at = new Map(snap.placements.map((p) => [p.box.id, p]))
-    const shown = [...snap.placements.map((p) => p.box), ...snap.unplaced, ...snap.loose]
-    setCrewBoxes(shown.map((b) => freezeBox(objMeta, b, at.get(b.id))))
-  }, [crewRole, loading, loadingPack, loadIdx, plan, objMeta, setCrewBoxes])
 
   const result = useMemo(() => {
     const loadable = grids.filter((g) => g.autoLoad !== false)

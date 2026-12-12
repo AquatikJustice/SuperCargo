@@ -28,6 +28,7 @@ import type {
   CrewState,
   CrewMember,
   CrewMirror,
+  CrewPlan,
   ManifestDoc,
   CrewSnapshot,
   ShipMarkup
@@ -44,13 +45,14 @@ import { withModules } from '@shared/shipModules'
 import { isSystemDestination } from '@shared/contract'
 import { resolveLogLocation } from '@shared/logLocation'
 import { commodityName } from '@shared/commodity'
-import { gridCapacity, gridsFor, loadableGrids, offGridFor, setGridFaces, type CargoGrid } from '@shared/cargoGrids'
+import { gridCapacity, gridsFor, loadableGrids, offGridFor, pinShipMarkup, setGridFaces, shipMarkup, type CargoGrid } from '@shared/cargoGrids'
 import { activeContracts, destinationsInOrder, toHistoryEntry } from './manifest'
 import { mergeOrder, reseat, type RoutePlan } from './route'
 import type { RouteArgs, WorkerAsk } from './routeWorker'
 import RouteWorker from './routeWorker?worker'
 import { reconcileLayout } from './layout'
 import type { MergeAsk, MergePick, MergeProbe } from './merge'
+import { fromWire, type GridPlan, type GridPlanInput } from './gridPlan'
 import type { LoadingStep } from './loading'
 import type { PackBox } from '@shared/packer'
 
@@ -258,8 +260,8 @@ interface StoreState {
   scanQueue: ScannedContract[]
   scanReviewOpen: boolean
   crew: CrewState
-  /** leader's boxes as currently placed */
-  crewBoxes: FrozenBox[]
+  /** what a member draws, hand-moves included */
+  leaderPlan: GridPlan | null
   /** epoch ms, for the stale warning */
   crewSeenAt: number
   history: HistoryEntry[]
@@ -312,7 +314,6 @@ interface StoreState {
   setGroupBy: (g: 'destination' | 'contract') => void
   toggleBoxMath: () => void
   openCapture: (targetId?: string) => void
-  setCrewBoxes: (boxes: FrozenBox[]) => void
   startCrew: () => Promise<void>
   joinCrew: (code: string) => Promise<void>
   /** leader ends it for everyone, member just walks out */
@@ -428,7 +429,7 @@ interface StoreState {
 }
 
 function leaderShip(own: AppSettings, shown: AppSettings): AppSettings {
-  return { ...own, activeShip: shown.activeShip, installedModules: shown.installedModules }
+  return { ...own, activeShip: shown.activeShip, installedModules: shown.installedModules, spaceDeliveryPiles: shown.spaceDeliveryPiles }
 }
 
 function nextOrder(contracts: HaulingContract[], prevOrder: string[]): string[] {
@@ -468,7 +469,6 @@ const MEMBER_OK = new Set([
   'closeCompact',
   'closeCapture',
   'dismissNotice',
-  'setCrewBoxes',
   'startCrew',
   'joinCrew',
   'leaveCrew',
@@ -519,6 +519,8 @@ function pinsMoved(prev: Record<string, LoadedPin>, next: Record<string, LoadedP
 let crewPlan = ''
 let crewPins: Record<string, LoadedPin> = {}
 let leaderIdx: number | null = null
+// 0.9 leaders send no route, members solve their own
+let leaderRoute = false
 
 let preCrew: { doc: ManifestDoc; loadingActive: boolean; loadingIdx: number; settings: AppSettings } | null = null
 
@@ -531,6 +533,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     heldFaces = setGridFaces(faces, st.loadingActive ? st.settings.activeShip : undefined) ? faces : null
     set((p) => ({ gridFacesSyncedAt: syncedAt, gridFacesRev: p.gridFacesRev + 1 }))
     scheduleReroute(get().stopOrder)
+    pushCrew()
   }
   api.subscribe((s, prev) => {
     if (heldFaces && (!s.loadingActive || s.settings.activeShip !== prev.settings.activeShip))
@@ -543,34 +546,73 @@ export const useStore = create<StoreState>((set, get, api) => {
     if (isCompactWindow) return
     // never save the leader's run as theirs
     if (get().crew.role === 'member') return
-    const doc = manifestDoc()
-    void window.supercargo.saveManifest(doc)
-    pushCrew(doc)
+    void window.supercargo.saveManifest(manifestDoc())
+    pushCrew()
   }
 
   // a step forward writes several times, send once
   let crewTimer: ReturnType<typeof setTimeout> | null = null
-  const pushCrew = (doc?: ManifestDoc): void => {
-    const st = get()
-    if (st.crew.role !== 'leader') return
+  let crewCache: { key: unknown[]; plan: Promise<CrewPlan | undefined> } | null = null
+  const planForCrew = (s: StoreState): Promise<CrewPlan | undefined> => {
+    const ship = s.settings.activeShip
+    const installed = s.settings.installedModules[ship] ?? []
+    const key = [
+      s.contracts, s.order, s.route, s.loadingSteps, s.loadingBoxes, s.deferredObjectives, s.grabbedObjectives,
+      s.looseBoxes, s.loadedPins, s.storAlls, ship, installed.join(), s.gridFacesRev, s.settings.spaceDeliveryPiles
+    ]
+    // step moves alone don't change it
+    if (crewCache?.key.every((v, i) => v === key[i])) return crewCache.plan
+    const grid: GridPlanInput = {
+      contracts: s.contracts,
+      order: s.order,
+      route: s.route,
+      frozenSteps: s.loadingSteps,
+      frozenBoxes: s.loadingBoxes,
+      deferred: s.deferredObjectives,
+      grabbed: s.grabbedObjectives,
+      loose: s.looseBoxes,
+      loadedPins: s.loadedPins,
+      grids: gridsFor(ship, installed),
+      crates: s.storAlls[ship] ?? [],
+      gap: s.settings.spaceDeliveryPiles
+    }
+    const plan = askWorker<CrewPlan>((id) => ({ id, grid })).catch((e) => {
+      console.error('[crew] plan failed:', e instanceof Error ? e.message : e)
+      crewCache = null
+      return undefined
+    })
+    crewCache = { key, plan }
+    return plan
+  }
+  const pushCrew = (): void => {
+    if (get().crew.role !== 'leader') return
     if (crewTimer) clearTimeout(crewTimer)
     crewTimer = setTimeout(() => {
+      crewTimer = null
       const cur = get()
       const ship = cur.settings.activeShip
-      // members solve their own, keeps crew egress flat
-      const { route: _route, routeSig: _sig, ...manifest } = doc ?? manifestDoc()
-      void window.supercargo
-        .publishCrew({
-          leader: cur.settings.crewName || 'Leader',
-          ship,
-          installedModules: cur.settings.installedModules[ship] ?? [],
-          manifest,
-          boxes: cur.crewBoxes,
-          loadingIdx: cur.loadingActive ? cur.loadingIdx : null,
-          appVersion: cur.appVersion,
-          gridFacesHash: cur.gridFacesSyncedAt
-        })
-        .then((ok) => set((p) => ({ crew: { ...p.crew, connected: ok, lastAt: ok ? Date.now() : p.crew.lastAt } })))
+      // members never solve, the sig is ours alone
+      const { routeSig: _sig, ...manifest } = manifestDoc()
+      const snap = {
+        leader: cur.settings.crewName || 'Leader',
+        ship,
+        installedModules: cur.settings.installedModules[ship] ?? [],
+        manifest,
+        boxes: [],
+        gap: cur.settings.spaceDeliveryPiles,
+        markup: shipMarkup(ship),
+        loadingIdx: cur.loadingActive ? cur.loadingIdx : null,
+        appVersion: cur.appVersion,
+        gridFacesHash: cur.gridFacesSyncedAt
+      }
+      // worker answers in order, so revs stay in order
+      void planForCrew(cur).then(async (full) => {
+        if (get().crew.role !== 'leader') return
+        // only the half the grid shows right now
+        const plan = full && (cur.loadingActive ? (full.pack ? { ...full, plan: [] } : full) : { ...full, pack: null })
+        const ok = await window.supercargo.publishCrew({ ...snap, plan })
+        set((p) => ({ crew: { ...p.crew, connected: ok, lastAt: ok ? Date.now() : p.crew.lastAt } }))
+      })
     }, 400)
   }
 
@@ -579,7 +621,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     if (isCompactWindow) return
     const st = get()
     const ship = st.settings.activeShip
-    window.supercargo.mirrorCrew({ doc: manifestDoc(), ship, installedModules: st.settings.installedModules[ship] ?? [], member })
+    window.supercargo.mirrorCrew({ doc: manifestDoc(), ship, installedModules: st.settings.installedModules[ship] ?? [], member, bound: member && leaderRoute })
     window.supercargo.setLoadingState({ active: st.loadingActive, idx: st.loadingIdx })
   }
 
@@ -772,6 +814,8 @@ export const useStore = create<StoreState>((set, get, api) => {
   }
   const doReroute = async (seed?: string[], force = false): Promise<void> => {
     const asked = get()
+    // members show the leader's route
+    if (asked.crew.role === 'member' && leaderRoute) return
     const sig = routeSig(asked)
     // gate before the bump, or a data sync cancels a forced solve in flight
     if (!force && asked.route && asked.routeSig === sig) return
@@ -810,8 +854,6 @@ export const useStore = create<StoreState>((set, get, api) => {
     }
     // compact only displays the route
     if (!plan || isCompactWindow) return
-    // a new plan alone needs no crew push
-    if (get().crew.role !== 'member') void window.supercargo.saveManifest(manifestDoc())
     const cur = get()
     const patch: Partial<StoreState> = {}
     const order = nextOrder(cur.contracts, plan.destOrder)
@@ -820,10 +862,8 @@ export const useStore = create<StoreState>((set, get, api) => {
     const keys = [...new Set(plan.stopKeys)]
     if (isRouteAuto && (keys.length !== cur.stopOrder.length || keys.some((k, i) => k !== cur.stopOrder[i])))
       patch.stopOrder = keys
-    if (Object.keys(patch).length) {
-      set(patch)
-      persist()
-    }
+    if (Object.keys(patch).length) set(patch)
+    persist()
   }
   const scheduleReroute = (seed?: string[], force = false): void => {
     if (rerouteTimer) clearTimeout(rerouteTimer)
@@ -1050,7 +1090,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     scanQueue: [],
     scanReviewOpen: false,
     crew: NO_CREW,
-    crewBoxes: [],
+    leaderPlan: null,
     crewSeenAt: 0,
     history: [],
     appVersion: '',
@@ -1326,6 +1366,8 @@ export const useStore = create<StoreState>((set, get, api) => {
         crewPlan = plan
         crewPins = pins
         leaderIdx = snap.loadingIdx
+        leaderRoute = snap.markup !== undefined
+        if (snap.markup && pinShipMarkup(snap.markup)) set((p) => ({ gridFacesRev: p.gridFacesRev + 1 }))
         // leader's ship is newer than our data
         if (!gridsFor(snap.ship).length && !askedFor.has(snap.ship)) {
           askedFor.add(snap.ship)
@@ -1356,18 +1398,19 @@ export const useStore = create<StoreState>((set, get, api) => {
             changed || st.loadingIdx === lastLeaderIdx
               ? snap.loadingIdx ?? 0
               : Math.min(st.loadingIdx, Math.max(0, (doc.loadingSteps?.length ?? 1) - 1)),
-          // as placed, hand-moves included
-          layout: { locked: true, boxes: snap.boxes },
+          ...(leaderRoute ? { route: doc.route ?? null, routeSig: '' } : {}),
+          leaderPlan: snap.plan ? fromWire(snap.plan) : null,
           // their ship; nothing persists in a crew
           settings: {
             ...st.settings,
             activeShip: snap.ship,
-            installedModules: { ...st.settings.installedModules, [snap.ship]: snap.installedModules }
+            installedModules: { ...st.settings.installedModules, [snap.ship]: snap.installedModules },
+            ...(snap.gap !== undefined ? { spaceDeliveryPiles: snap.gap } : {})
           },
           crewSeenAt: Date.now(),
           crew: { ...st.crew, connected: true, lastAt: Date.now() }
         }))
-        scheduleReroute(doc.stopOrder ?? [])
+        if (!leaderRoute) scheduleReroute(doc.stopOrder ?? [])
         mirrorOverlay(true)
       }))
       track(window.supercargo.onCrewStatus((s) => {
@@ -1385,8 +1428,12 @@ export const useStore = create<StoreState>((set, get, api) => {
         scheduleReroute(doc.stopOrder ?? [])
       }))
       track(window.supercargo.onCrewMirror((m: CrewMirror) => {
+        leaderRoute = !!m.bound
         applyDoc(m.doc)
         set((st) => ({
+          // a left crew's route must not linger
+          route: m.doc.route ?? null,
+          routeSig: m.doc.routeSig ?? '',
           crew: m.member ? { ...NO_CREW, role: 'member' } : NO_CREW,
           settings: {
             ...st.settings,
@@ -1481,7 +1528,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     updateSettings: async (patch) => {
       if (get().crew.role === 'member') {
         // view prefs only; the hold stays the leader's
-        if (patch.activeShip !== undefined || patch.installedModules !== undefined) return
+        if (patch.activeShip !== undefined || patch.installedModules !== undefined || patch.spaceDeliveryPiles !== undefined) return
         const own = await window.supercargo.setSettings(patch)
         if (preCrew) preCrew = { ...preCrew, settings: own }
         set((st) => ({ settings: leaderShip(own, st.settings) }))
@@ -1508,12 +1555,6 @@ export const useStore = create<StoreState>((set, get, api) => {
       }
     },
 
-    setCrewBoxes: (boxes) => {
-      if (get().crew.role !== 'leader') return
-      set({ crewBoxes: boxes })
-      pushCrew()
-    },
-
     startCrew: async () => {
       const code = await window.supercargo.startCrew(get().settings.crewName).catch(() => null)
       if (!code) {
@@ -1528,6 +1569,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       crewPlan = ''
       crewPins = {}
       leaderIdx = null
+      leaderRoute = false
       // stash before the leader's run lands
       preCrew = {
         doc: manifestDoc(),
@@ -1552,8 +1594,17 @@ export const useStore = create<StoreState>((set, get, api) => {
       else await window.supercargo.leaveCrew()
       set({ crew: NO_CREW, crewSeenAt: 0 })
       if (preCrew) {
+        leaderRoute = false
+        if (pinShipMarkup(null)) set((p) => ({ gridFacesRev: p.gridFacesRev + 1 }))
         applyDoc(preCrew.doc)
-        set({ settings: preCrew.settings, loadingActive: preCrew.loadingActive, loadingIdx: preCrew.loadingIdx, crewBoxes: [] })
+        set({
+          settings: preCrew.settings,
+          loadingActive: preCrew.loadingActive,
+          loadingIdx: preCrew.loadingIdx,
+          route: preCrew.doc.route ?? null,
+          routeSig: preCrew.doc.routeSig ?? '',
+          leaderPlan: null
+        })
         preCrew = null
         scheduleReroute(get().stopOrder)
         mirrorOverlay(false)

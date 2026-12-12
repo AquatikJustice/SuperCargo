@@ -118,28 +118,35 @@ export async function joinCrew(
   channel = db()
     .channel(`crew:${code}`, { config: { presence: { key: '' } } })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: TABLE, filter: `code=eq.${code}` }, (msg) => {
-      const next = (msg.new as { payload: CrewSnapshot | null }).payload
-      // stale push, ignore
-      if (next && next.rev > rev) {
-        rev = next.rev
-        onSnapshot?.(next)
-      }
+      const row = msg.new as { rev?: number; payload?: CrewSnapshot | null }
+      if (row.payload) take(row.payload)
+      // past realtime's 1 MB cap the payload is dropped, read the row
+      else if ((row.rev ?? Infinity) > rev) void readRow()
     })
   watchPresence(channel)
   await announce(channel, name, 'member')
 
   // catch up; rev check dedupes
-  const { data, error } = await db().from(TABLE).select('payload').eq('code', code).maybeSingle()
-  if (error || !data) {
+  const error = await readRow()
+  if (error) {
     await leaveCrew()
-    return { ok: false, error: error?.message ?? "That crew code doesn't exist" }
-  }
-  const seed = data.payload as CrewSnapshot | null
-  if (seed && seed.rev > rev) {
-    rev = seed.rev
-    onSnapshot?.(seed)
+    return { ok: false, error }
   }
   return { ok: true }
+}
+
+// stale push, ignore
+function take(s: CrewSnapshot): void {
+  if (s.rev <= rev) return
+  rev = s.rev
+  onSnapshot?.(s)
+}
+
+async function readRow(): Promise<string | null> {
+  const { data, error } = await db().from(TABLE).select('payload').eq('code', code).maybeSingle()
+  if (error || !data) return error?.message ?? "That crew code doesn't exist"
+  if (data.payload) take(data.payload as CrewSnapshot)
+  return null
 }
 
 export async function leaveCrew(): Promise<void> {

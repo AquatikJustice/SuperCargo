@@ -715,6 +715,21 @@ export interface CrewMirror {
   ship: string
   installedModules: string[]
   member: boolean
+  /** route is the leader's, don't solve */
+  bound?: boolean
+}
+
+/** the leader's grid; boxes sent once, placements as [box, grid, x, y, z, w, l, h, rotated] */
+export interface CrewPlan {
+  steps: LoadingStep[]
+  plan: FrozenBox[]
+  pack: {
+    boxes: PackBox[]
+    grids: string[]
+    snaps: { at: number[][]; unplaced: number[]; loose: number[] }[]
+    stepBoxes: number[][]
+    conc: number
+  } | null
 }
 
 export interface CrewSnapshot {
@@ -724,8 +739,12 @@ export interface CrewSnapshot {
   ship: string
   installedModules: string[]
   manifest: ManifestDoc
-  /** as placed, hand-moves included */
+  /** 0.9 members still read it */
   boxes: FrozenBox[]
+  /** absent from 0.9 leaders */
+  plan?: CrewPlan
+  gap?: boolean
+  markup?: { ship: string; markup: ShipMarkup | null }
   /** null = not in loading mode */
   loadingIdx: number | null
   /** mismatched build renders the grid wrong */

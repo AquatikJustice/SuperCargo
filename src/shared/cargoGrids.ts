@@ -157,12 +157,16 @@ let MARKUP: Record<string, Record<string, BayInfo>> = {}
 let FRAMES: Record<string, NonNullable<ShipMarkup['frame']>> = {}
 let OFF_GRIDS: Record<string, NonNullable<ShipMarkup['offGrid']>> = {}
 let ANCHORED: Record<string, boolean> = {}
+let SYNCED: ShipMarkup[] = []
+// a crew member draws the leader's markup
+let PINNED: { ship: string; markup: ShipMarkup | null } | null = null
 
 /** built-in off-grid pad size, cells; used when a ship has no override */
 export const OFF_GRID_DEFAULT = { w: 16, l: 10, h: 6 }
 
 /** keep: ship being loaded; true if its markup was held */
 export function setGridFaces(ships: ShipMarkup[], keep?: string): boolean {
+  SYNCED = ships
   const raw: Record<string, ShipMarkup> = {}
   for (const s of ships) raw[s.ship] = s
   let held = false
@@ -174,6 +178,8 @@ export function setGridFaces(ships: ShipMarkup[], keep?: string): boolean {
       else delete raw[k]
     }
   }
+  if (PINNED?.markup) raw[PINNED.ship] = PINNED.markup
+  else if (PINNED) delete raw[PINNED.ship]
   const map: Record<string, Record<string, BayInfo>> = {}
   const frames: Record<string, NonNullable<ShipMarkup['frame']>> = {}
   const offGrids: Record<string, NonNullable<ShipMarkup['offGrid']>> = {}
@@ -192,6 +198,19 @@ export function setGridFaces(ships: ShipMarkup[], keep?: string): boolean {
   OFF_GRIDS = offGrids
   ANCHORED = anchored
   return held
+}
+
+/** null unpins; true if the markup changed */
+export function pinShipMarkup(pin: { ship: string; markup: ShipMarkup | null } | null): boolean {
+  if (JSON.stringify(pin) === JSON.stringify(PINNED)) return false
+  PINNED = pin
+  setGridFaces(SYNCED)
+  return true
+}
+
+export function shipMarkup(ship: string): { ship: string; markup: ShipMarkup | null } {
+  const key = canonShip(ship)
+  return { ship: key, markup: RAW[key] ?? null }
 }
 
 // 4.10.2 renamed the Connies "Mk IV"
