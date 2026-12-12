@@ -236,7 +236,8 @@ function Box({
   const loaded = mode === 'loaded'
   const color = loaded ? BOX_GRAY_LOADED : BOX_GRAY
   const stripeColor = selected ? C.acc : offGrid ? C.amber : loaded ? BOX_GRAY_LOADED : pl.box.color
-  const opacity = mode === 'future' ? 0.12 : loaded ? 0.82 : 1
+  // see-through loaded only showed after a remount
+  const opacity = mode === 'future' ? 0.12 : 1
   const W = pl.w - GAP
   const H = pl.h - GAP
   const L = pl.l - GAP
