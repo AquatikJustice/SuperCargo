@@ -9,6 +9,9 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "AEGS_Avenger_Titan"
       ]
     },
     {
@@ -19,6 +22,10 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "AEGS_Avenger_Titan_Renegade",
+        "AEGS_Avenger_Titan_Renegade_Unmanned_Salvage"
       ]
     },
     {
@@ -31,6 +38,9 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "AEGS_Hammerhead_GS"
       ]
     },
     {
@@ -43,13 +53,24 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "AEGS_Idris_M",
+        "AEGS_Idris_M_PU",
+        "AEGS_Idris_M_PU_Invictus"
       ]
     },
     {
       "name": "Aegis Idris-P",
       "scu": 1374,
       "uexId": 109,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "AEGS_Idris_P",
+        "AEGS_Idris_P_FW_25",
+        "AEGS_Idris_P_TSG",
+        "AEGS_Idris_P_Collector_Military"
+      ]
     },
     {
       "name": "Aegis Reclaimer",
@@ -62,6 +83,10 @@
         8,
         16,
         24
+      ],
+      "classes": [
+        "AEGS_Reclaimer",
+        "AEGS_Reclaimer_Teach"
       ]
     },
     {
@@ -70,6 +95,9 @@
       "uexId": 161,
       "containerSizes": [
         1
+      ],
+      "classes": [
+        "AEGS_Redeemer"
       ]
     },
     {
@@ -89,6 +117,9 @@
           "name": "Cargo Module - Bow",
           "scu": 38
         }
+      ],
+      "classes": [
+        "AEGS_Retaliator"
       ]
     },
     {
@@ -109,6 +140,10 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "AEGS_Tiburon",
+        "AEGS_Tiburon_Collector_Military"
       ]
     },
     {
@@ -123,6 +158,10 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "ANVL_Asgard",
+        "ANVL_Asgard_Collector_Military"
       ]
     },
     {
@@ -132,6 +171,10 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ANVL_C8_Pisces",
+        "ANVL_C8_Pisces_Tutorial"
       ]
     },
     {
@@ -141,6 +184,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ANVL_C8X_Pisces_Expedition"
       ]
     },
     {
@@ -153,6 +199,9 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "ANVL_Carrack"
       ]
     },
     {
@@ -165,6 +214,9 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "ANVL_Carrack_Expedition"
       ]
     },
     {
@@ -174,6 +226,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ANVL_Hornet_F7C_Mk2"
       ]
     },
     {
@@ -188,13 +243,19 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "ANVL_Liberator"
       ]
     },
     {
       "name": "Anvil Paladin",
       "scu": 4,
       "uexId": 249,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "ANVL_Paladin"
+      ]
     },
     {
       "name": "Anvil Valkyrie",
@@ -204,19 +265,34 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "ANVL_Valkyrie",
+        "ANVL_Valkyrie_Advocacy",
+        "ANVL_Valkyrie_Indestructible",
+        "ANVL_Valkyrie_CitizenCon"
       ]
     },
     {
       "name": "Argo MOLE",
       "scu": 32,
       "uexId": 122,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "ARGO_MOLE",
+        "ARGO_MOLE_Unmanned_Salvage",
+        "ARGO_MOLE_BTALA",
+        "ARGO_MOLE_Teach"
+      ]
     },
     {
       "name": "Argo MOTH",
       "scu": 224,
       "uexId": 276,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "ARGO_MOTH"
+      ]
     },
     {
       "name": "Argo MPUV Cargo",
@@ -225,6 +301,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ARGO_MPUV"
       ]
     },
     {
@@ -237,6 +316,9 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "ARGO_MPUV_1T"
       ]
     },
     {
@@ -251,6 +333,10 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "ARGO_RAFT",
+        "ARGO_RAFT_Collector_Indust"
       ]
     },
     {
@@ -261,6 +347,9 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "ARGO_SRV"
       ]
     },
     {
@@ -270,6 +359,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "CNOU_Mustang_Alpha"
       ]
     },
     {
@@ -279,6 +371,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "CNOU_Mustang_Alpha_CitizenCon2018"
       ]
     },
     {
@@ -291,6 +386,10 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "CNOU_Nomad",
+        "CNOU_Nomad_Teach"
       ]
     },
     {
@@ -305,6 +404,12 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "CRUS_Starlifter_A2",
+        "CRUS_Starlifter_A2_Bombless",
+        "CRUS_Starlifter_A2_S3Bombs",
+        "CRUS_Starlifter_A2_Collector_Military"
       ]
     },
     {
@@ -319,6 +424,10 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "CRUS_Spirit_C1",
+        "CRUS_Spirit_C1_Civilian"
       ]
     },
     {
@@ -333,6 +442,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "CRUS_Starlifter_C2"
       ]
     },
     {
@@ -342,6 +454,10 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "CRUS_Intrepid",
+        "CRUS_Intrepid_Collector_Indust"
       ]
     },
     {
@@ -356,6 +472,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "CRUS_Starlifter_M2"
       ]
     },
     {
@@ -369,6 +488,9 @@
         8,
         16,
         24
+      ],
+      "classes": [
+        "CRUS_Star_Runner"
       ]
     },
     {
@@ -382,13 +504,21 @@
         8,
         16,
         24
+      ],
+      "classes": [
+        "DRAK_Caterpillar",
+        "DRAK_Caterpillar_Pirate"
       ]
     },
     {
       "name": "Drake Clipper",
       "scu": 12,
       "uexId": 268,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "DRAK_Clipper",
+        "DRAK_Clipper_Collector_Military"
+      ]
     },
     {
       "name": "Drake Corsair",
@@ -401,6 +531,11 @@
         8,
         16,
         24
+      ],
+      "classes": [
+        "DRAK_Corsair",
+        "DRAK_Corsair_Exec_Military",
+        "DRAK_Corsair_Exec_StealthIndustrial"
       ]
     },
     {
@@ -413,6 +548,11 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "DRAK_Cutlass_Black",
+        "DRAK_Cutlass_Black_Exec_Military",
+        "DRAK_Cutlass_Black_Exec_Stealth"
       ]
     },
     {
@@ -422,6 +562,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "DRAK_Cutlass_Blue"
       ]
     },
     {
@@ -431,6 +574,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "DRAK_Cutlass_Red"
       ]
     },
     {
@@ -439,6 +585,9 @@
       "uexId": 57,
       "containerSizes": [
         1
+      ],
+      "classes": [
+        "DRAK_Cutter"
       ]
     },
     {
@@ -447,6 +596,9 @@
       "uexId": 59,
       "containerSizes": [
         1
+      ],
+      "classes": [
+        "DRAK_Cutter_Rambler"
       ]
     },
     {
@@ -455,13 +607,19 @@
       "uexId": 58,
       "containerSizes": [
         1
+      ],
+      "classes": [
+        "DRAK_Cutter_Scout"
       ]
     },
     {
       "name": "Drake Golem Ox",
       "scu": 64,
       "uexId": 269,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "DRAK_Golem_OX"
+      ]
     },
     {
       "name": "Drake Ironclad",
@@ -475,6 +633,10 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "DRAK_Ironclad",
+        "DRAK_Ironclad_Collector_Industrial"
       ]
     },
     {
@@ -489,6 +651,10 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "DRAK_Ironclad_Assault",
+        "DRAK_Ironclad_Assault_Collector_Military"
       ]
     },
     {
@@ -500,13 +666,22 @@
         2,
         4,
         8
+      ],
+      "classes": [
+        "DRAK_Vulture",
+        "DRAK_Vulture_Unmanned_Salvage",
+        "DRAK_Vulture_Teach"
       ]
     },
     {
       "name": "Esperia Prowler Utility",
       "scu": 32,
       "uexId": 262,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "ESPR_Prowler_Utility",
+        "ESPR_Prowler_Utility_Collector_Indust"
+      ]
     },
     {
       "name": "Gatac Hyun",
@@ -514,6 +689,9 @@
       "uexId": 0,
       "containerSizes": [
         8
+      ],
+      "classes": [
+        "GAMA_Hyun"
       ]
     },
     {
@@ -528,6 +706,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "GAMA_Railen"
       ]
     },
     {
@@ -536,6 +717,11 @@
       "uexId": 188,
       "containerSizes": [
         1
+      ],
+      "classes": [
+        "GAMA_Syulen",
+        "GAMA_Syulen_Exec_Military",
+        "GAMA_Syulen_Exec_Stealth"
       ]
     },
     {
@@ -550,13 +736,19 @@
         8,
         16,
         24
+      ],
+      "classes": [
+        "GAMA_Tyilui"
       ]
     },
     {
       "name": "Grey's Market Shiv",
       "scu": 32,
       "uexId": 266,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "GLSN_Shiv"
+      ]
     },
     {
       "name": "MISC Fortune",
@@ -566,6 +758,11 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "MISC_Fortune",
+        "MISC_Fortune_Collector_Industrial",
+        "MISC_Fortune_Teach"
       ]
     },
     {
@@ -580,6 +777,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "MISC_Freelancer"
       ]
     },
     {
@@ -592,6 +792,9 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "MISC_Freelancer_DUR"
       ]
     },
     {
@@ -606,6 +809,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "MISC_Freelancer_MAX"
       ]
     },
     {
@@ -618,6 +824,9 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "MISC_Freelancer_MIS"
       ]
     },
     {
@@ -630,6 +839,9 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "MISC_Hull_A"
       ]
     },
     {
@@ -645,6 +857,9 @@
         12,
         16,
         32
+      ],
+      "classes": [
+        "MISC_Hull_B"
       ]
     },
     {
@@ -659,6 +874,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "MISC_Hull_C"
       ]
     },
     {
@@ -668,6 +886,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "MISC_Reliant"
       ]
     },
     {
@@ -676,6 +897,9 @@
       "uexId": 165,
       "containerSizes": [
         1
+      ],
+      "classes": [
+        "MISC_Reliant_Tana"
       ]
     },
     {
@@ -689,6 +913,10 @@
         8,
         16,
         24
+      ],
+      "classes": [
+        "MISC_Starfarer",
+        "MISC_Starfarer_Teach"
       ]
     },
     {
@@ -702,6 +930,9 @@
         8,
         16,
         24
+      ],
+      "classes": [
+        "MISC_Starfarer_Gemini"
       ]
     },
     {
@@ -716,13 +947,21 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "MISC_Starlancer_Max",
+        "MISC_Starlancer_Max_Collector_Indust"
       ]
     },
     {
       "name": "MISC Starlancer TAC",
       "scu": 96,
       "uexId": 241,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "MISC_Starlancer_TAC",
+        "MISC_Starlancer_TAC_Collector_Military"
+      ]
     },
     {
       "name": "Origin 100i",
@@ -731,6 +970,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ORIG_100i"
       ]
     },
     {
@@ -740,6 +982,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ORIG_125a"
       ]
     },
     {
@@ -749,6 +994,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ORIG_135c"
       ]
     },
     {
@@ -759,6 +1007,9 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "ORIG_300i"
       ]
     },
     {
@@ -769,6 +1020,9 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "ORIG_315p"
       ]
     },
     {
@@ -779,6 +1033,10 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "ORIG_325a",
+        "ORIG_325a_Unmanned_Salvage"
       ]
     },
     {
@@ -789,6 +1047,9 @@
         1,
         2,
         4
+      ],
+      "classes": [
+        "ORIG_350r"
       ]
     },
     {
@@ -802,6 +1063,9 @@
         8,
         16,
         24
+      ],
+      "classes": [
+        "ORIG_400i"
       ]
     },
     {
@@ -811,6 +1075,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ORIG_600i"
       ]
     },
     {
@@ -820,6 +1087,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "ORIG_600i_Touring"
       ]
     },
     {
@@ -834,6 +1104,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "ORIG_890Jump"
       ]
     },
     {
@@ -842,19 +1115,36 @@
       "uexId": 283,
       "containerSizes": [
         1
+      ],
+      "classes": [
+        "ORIG_m80",
+        "ORIG_m80_Collector_Stealth"
       ]
     },
     {
       "name": "RSI Apollo Medivac",
       "scu": 32,
       "uexId": 15,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "RSI_Apollo_Medivac",
+        "RSI_Apollo_Medivac_Tier_1",
+        "RSI_Apollo_Medivac_Tier_2",
+        "RSI_Apollo_Medivac_Tier_3"
+      ]
     },
     {
       "name": "RSI Apollo Triage",
       "scu": 32,
       "uexId": 16,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "RSI_Apollo_Triage",
+        "RSI_Apollo_Triage_Tier_1",
+        "RSI_Apollo_Triage_Tier_2",
+        "RSI_Apollo_Triage_Tier_3",
+        "RSI_Apollo_Triage_Collector_Stealth"
+      ]
     },
     {
       "name": "RSI Aurora Mk I CL",
@@ -863,6 +1153,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "RSI_Aurora_GS_CL"
       ]
     },
     {
@@ -872,6 +1165,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "RSI_Aurora_GS_ES"
       ]
     },
     {
@@ -881,6 +1177,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "RSI_Aurora_GS_LN"
       ]
     },
     {
@@ -890,6 +1189,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "RSI_Aurora_GS_LX"
       ]
     },
     {
@@ -899,6 +1201,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "RSI_Aurora_GS_MR"
       ]
     },
     {
@@ -908,6 +1213,9 @@
       "containerSizes": [
         1,
         2
+      ],
+      "classes": [
+        "RSI_Aurora_GS_SE"
       ]
     },
     {
@@ -922,6 +1230,9 @@
           "name": "Cargo Module",
           "scu": 6
         }
+      ],
+      "classes": [
+        "RSI_Aurora_Mk2"
       ]
     },
     {
@@ -936,6 +1247,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "RSI_Constellation_Andromeda_GS"
       ]
     },
     {
@@ -950,6 +1264,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "RSI_Constellation_Aquila_GS"
       ]
     },
     {
@@ -964,6 +1281,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "RSI_Constellation_Mk5_Centaurus"
       ]
     },
     {
@@ -978,6 +1298,10 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "RSI_Constellation_Phoenix",
+        "RSI_Constellation_Phoenix_GS"
       ]
     },
     {
@@ -1006,6 +1330,11 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "RSI_Constellation_Taurus",
+        "RSI_Constellation_Taurus_GS",
+        "RSI_Constellation_Taurus_GS_Military"
       ]
     },
     {
@@ -1028,6 +1357,9 @@
           "name": "Cargo Module",
           "scu": 656
         }
+      ],
+      "classes": [
+        "RSI_Galaxy"
       ]
     },
     {
@@ -1041,6 +1373,9 @@
         8,
         16,
         32
+      ],
+      "classes": [
+        "RSI_Hermes"
       ]
     },
     {
@@ -1055,6 +1390,9 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "RSI_Perseus"
       ]
     },
     {
@@ -1069,13 +1407,20 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "RSI_Polaris",
+        "RSI_Polaris_Collector_Military"
       ]
     },
     {
       "name": "RSI Salvation",
       "scu": 6,
       "uexId": 271,
-      "containerSizes": []
+      "containerSizes": [],
+      "classes": [
+        "RSI_Salvation"
+      ]
     },
     {
       "name": "RSI Zeus Mk II CL",
@@ -1089,6 +1434,10 @@
         16,
         24,
         32
+      ],
+      "classes": [
+        "RSI_Zeus_CL",
+        "RSI_Zeus_CL_Collector_Indust"
       ]
     },
     {
@@ -1101,6 +1450,10 @@
         4,
         8,
         16
+      ],
+      "classes": [
+        "RSI_Zeus_ES",
+        "RSI_Zeus_ES_Collector_Indust"
       ]
     }
   ]
