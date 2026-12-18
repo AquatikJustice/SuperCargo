@@ -32,6 +32,10 @@ drop policy if exists crews_start on public.crews;
 create policy crews_start on public.crews for insert to authenticated
   with check (leader = (select auth.uid()));
 
+drop policy if exists crews_cap on public.crews;
+create policy crews_cap on public.crews as restrictive for insert to authenticated
+  with check (private.rate_ok('crew', 30));
+
 drop policy if exists crews_write on public.crews;
 create policy crews_write on public.crews for update to authenticated
   using (leader = (select auth.uid()))

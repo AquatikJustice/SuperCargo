@@ -24,3 +24,26 @@ alter publication supabase_realtime add table public.crew_sessions;
 
 -- force-quit leaders leave rows behind
 delete from public.crew_sessions where updated_at < now() - interval '24 hours';
+
+-- 0.9 crews only, closed by retire-0.9.sql; until then no spare rights, capped starts, swept rows
+revoke truncate, references, trigger on public.crew_sessions from anon, authenticated;
+
+drop policy if exists crew_sessions_cap on public.crew_sessions;
+create policy crew_sessions_cap on public.crew_sessions as restrictive
+  for insert to anon, authenticated
+  with check (private.rate_ok('crew', 30));
+
+create or replace function public.crew_sessions_sweep()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  delete from public.crew_sessions where updated_at < now() - interval '24 hours';
+  return new;
+end
+$$;
+
+revoke all on function public.crew_sessions_sweep() from public, anon, authenticated;
+drop trigger if exists crew_sessions_sweep on public.crew_sessions;
+create trigger crew_sessions_sweep before insert on public.crew_sessions for each statement execute function public.crew_sessions_sweep();

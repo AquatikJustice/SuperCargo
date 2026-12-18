@@ -52,3 +52,13 @@ select
 from public.box_size_reports r
 cross join lateral jsonb_array_elements(r.report->'objectives') obj
 where obj ? 'originalBoxes';
+
+-- 0.9 only; 1.0 sends box_votes
+revoke all on public.box_size_reports, public.box_report_overview, public.box_report_corrections from anon, authenticated;
+grant insert on public.box_size_reports to anon, authenticated;
+grant select, insert, update, delete on public.box_size_reports to service_role;
+
+drop policy if exists box_size_reports_cap on public.box_size_reports;
+create policy box_size_reports_cap on public.box_size_reports as restrictive
+  for insert
+  with check (private.rate_ok('report', 100));

@@ -79,3 +79,22 @@ select
 from public.usage_latest
 group by 1
 order by users desc;
+
+-- views ran as owner and default grants opened them to the public key
+alter view public.usage_latest set (security_invoker = on);
+alter view public.usage_overview set (security_invoker = on);
+alter view public.usage_ships set (security_invoker = on);
+alter view public.usage_engines set (security_invoker = on);
+alter view public.usage_resolutions set (security_invoker = on);
+revoke all on public.usage_latest, public.usage_overview, public.usage_ships, public.usage_engines, public.usage_resolutions
+  from anon, authenticated;
+
+revoke all on public.usage_pings from anon, authenticated;
+grant insert on public.usage_pings to anon, authenticated;
+grant select, insert, update, delete on public.usage_pings to service_role;
+
+-- one ping a day per install; this only stops floods
+drop policy if exists usage_pings_cap on public.usage_pings;
+create policy usage_pings_cap on public.usage_pings as restrictive
+  for insert to anon, authenticated
+  with check (private.rate_ok('ping', 30));
