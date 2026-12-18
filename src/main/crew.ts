@@ -1,11 +1,14 @@
 // one row per crew, leader writes, members watch
 
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { app } from 'electron'
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js'
 import WebSocket from 'ws'
 import type { CrewSnapshot, CrewMember, CrewRole } from '@shared/types'
 import { SUPABASE_URL, SUPABASE_KEY } from './telemetry'
 
-const TABLE = 'crew_sessions'
+const TABLE = 'crews'
 // no lookalikes, for anyone retyping it
 const ALPHABET = 'BCDFGHJKLMNPQRSTVWXYZ23456789'
 const CODE_LEN = 8
@@ -18,15 +21,52 @@ let onSnapshot: ((s: CrewSnapshot) => void) | null = null
 let onStatus: ((up: boolean, error?: string) => void) | null = null
 let onMembers: ((m: CrewMember[]) => void) | null = null
 
+// one anonymous sign-in per install
+const authFile = (): string => path.join(app.getPath('userData'), 'crew-auth.json')
+
+function readAuth(): Record<string, string> {
+  try {
+    return JSON.parse(fs.readFileSync(authFile(), 'utf8')) as Record<string, string>
+  } catch {
+    return {}
+  }
+}
+
+function writeAuth(all: Record<string, string>): void {
+  try {
+    fs.writeFileSync(authFile(), JSON.stringify(all))
+  } catch (e) {
+    console.warn('[crew] sign-in not saved:', (e as Error).message)
+  }
+}
+
+const authStore = {
+  getItem: (k: string): string | null => readAuth()[k] ?? null,
+  setItem: (k: string, v: string): void => writeAuth({ ...readAuth(), [k]: v }),
+  removeItem: (k: string): void => {
+    const { [k]: _gone, ...rest } = readAuth()
+    writeAuth(rest)
+  }
+}
+
 function db(): SupabaseClient {
   // electron's node 20 has no global WebSocket
   if (!client) {
     client = createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: { persistSession: false },
+      auth: { persistSession: true, autoRefreshToken: true, storage: authStore },
       realtime: { transport: WebSocket as unknown as typeof globalThis.WebSocket }
     })
   }
   return client
+}
+
+// the tables only answer a signed-in crew
+async function signIn(): Promise<boolean> {
+  const { data } = await db().auth.getSession()
+  if (data.session) return true
+  const { error } = await db().auth.signInAnonymously()
+  if (error) console.error('[crew] sign-in failed:', error.message)
+  return !error
 }
 
 function newCode(): string {
@@ -71,6 +111,7 @@ export async function startCrew(
   await leaveCrew()
   onMembers = handlers.members
   onStatus = handlers.status
+  if (!(await signIn())) return null
   for (let tries = 0; tries < 5; tries++) {
     const candidate = newCode()
     const { error } = await db().from(TABLE).insert({ code: candidate, rev: 0, payload: null })
@@ -113,6 +154,13 @@ export async function joinCrew(
   onSnapshot = handlers.snapshot
   onStatus = handlers.status
   onMembers = handlers.members
+
+  // membership first, the row's read rule checks it
+  const joined = (await signIn()) ? await db().rpc('crew_join', { crew: code }) : null
+  if (!joined || joined.error || !joined.data) {
+    await leaveCrew()
+    return { ok: false, error: joined && !joined.error ? "That crew code doesn't exist" : "Couldn't reach the crew server" }
+  }
 
   // subscribe first or updates slip through the gap
   channel = db()
