@@ -54,8 +54,9 @@ If you hit problems, please open an issue with your distro and what happened.
 - **Multi-pickup contracts.** Every pickup on a split haul shows up as its own stop. The game only
   gives a total for these, so you enter what's actually waiting when you arrive, and the plan
   adjusts from there.
-- **Community contract data.** Known contracts arrive with their box sizes already confirmed, no
-  scan needed, and the list grows from anonymous community corrections.
+- **Community box sizes.** When you fix a contract's box sizes, players who take the same kind of
+  contract get them filled in, and you get theirs. Your own fixes come back the next time you take
+  that contract.
 - **Shared contracts.** Shares show up from the log with your split of the reward, and the full
   payout comes back automatically when the sharer leaves the contract.
 - **Crew Mode (beta).** Start a crew and paste the code into chat. Everyone who joins sees your
@@ -69,6 +70,10 @@ If you hit problems, please open an issue with your distro and what happened.
   contracts and earnings.
 - **Compact overlay.** A small always-on-top "next stop" card you can pin over the game, with
   adjustable size, opacity, and corner.
+- **Game feed.** Turn on Game Telemetry in Star Citizen's options and paste its passphrase into
+  Settings. SuperCargo then switches to the ship you're flying (unless you turn that off), plans
+  your route from where you are, shows your shard, and counts down your quantum jump on the stop
+  you're heading to.
 - **Vanilla or StarStrings.** Reads contracts the same with the game's own text or StarStrings. With
   StarStrings, blueprint chances and reputation show up too.
 
@@ -126,9 +131,15 @@ Click any shot to view it full size.
 SuperCargo runs on your PC. It sends a small **anonymous** usage snapshot on launch so we can
 see roughly how many people use it and which features are worth developing. That snapshot is a
 random device ID, app version, which OCR engine you use and how accurately it reads your
-contracts, your screen resolution, the ships you haul with, and a few toggle settings. It never includes your contracts,
+contracts, your screen and game resolution, the ships you haul with, and a few toggle settings. It never includes your contracts,
 screenshots, or any personal information, and you can turn it off under **Settings -> Usage
-Stats**. Everything else that leaves your machine (OCR training uploads) is strictly opt-in.
+Stats**. Box sizes you correct are shared so other players get them filled in, and Crew Mode
+sends the leader's run to the crew while a crew is open. OCR training uploads are opt-in.
+
+SuperCargo only reads the game feed and never sends commands to the game. Your location, shard,
+and quantum travel stay on your PC and are never shared with your crew.
+
+Questions about your data? Ask on [Discord](https://discord.gg/GyjvYRTJfk).
 
 ## Credits
 
