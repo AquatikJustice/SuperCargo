@@ -38,6 +38,7 @@ export class LogWatcher extends EventEmitter {
   private lastCompleteId = ''
   private connected = false
   private localGeid = ''
+  private gameVersion = ''
 
   constructor(path: string, channel: string | null) {
     super()
@@ -179,6 +180,7 @@ export class LogWatcher extends EventEmitter {
       const read = fs.readSync(this.fd, head, 0, head.length, 0)
       for (const raw of head.subarray(0, read).toString('utf8').split(/\r?\n/)) {
         const parsed = parseLine(raw, this.markers)
+        if (parsed?.kind === 'version') this.gameVersion = parsed.version
         if (parsed?.kind === 'identity') {
           this.localGeid = parsed.geid
           return
@@ -216,8 +218,11 @@ export class LogWatcher extends EventEmitter {
     const parsed = parseLine(line, this.markers)
     if (!parsed) return
     switch (parsed.kind) {
+      case 'version':
+        this.gameVersion = parsed.version
+        break
       case 'accepted':
-        this.emit('accepted', parsed.event, parsed.isHauling)
+        this.emit('accepted', { ...parsed.event, gameVersion: this.gameVersion || undefined }, parsed.isHauling)
         break
       case 'objective':
         this.emit('objective', parsed.event)

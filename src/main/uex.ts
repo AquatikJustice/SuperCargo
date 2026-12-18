@@ -96,6 +96,16 @@ export function loadCachedContractOverrides(): ContractOverride[] {
   return []
 }
 
+// egress valve: "crowdBoxes": false on main stops every client asking
+export function crowdBoxesAllowed(): boolean {
+  const file = workingTreeData('contract-overrides.json') ?? cachePath(OVERRIDES_FILE)
+  try {
+    return (JSON.parse(fs.readFileSync(file, 'utf8')) as { crowdBoxes?: boolean }).crowdBoxes !== false
+  } catch {
+    return true
+  }
+}
+
 export function loadCachedGridFaces(): GridFacesRoster | null {
   const file = workingTreeData('grid-faces.json') ?? cachePath(GRIDFACES_FILE)
   try {

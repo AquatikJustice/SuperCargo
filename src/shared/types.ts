@@ -92,6 +92,9 @@ export interface HaulingContract {
   commodityBoxSizes?: Record<string, number>
   /** pre-edit max box, stamped on first hand edit */
   originalMaxBoxSize?: number
+  gameVersion?: string
+  /** other players' breakdowns for this contract type, "commodity|scu" to "32:5,16:1" */
+  crowdBoxes?: Record<string, string>
   /** dropoff marker coords from the log, for recovering a destination the game left unresolved */
   markerDropoffs?: MarkerPoint[]
   /** in slot order */
@@ -437,6 +440,8 @@ export interface ContractAcceptedEvent {
   commodityBoxSizes?: Record<string, number>
   markerDropoffs?: MarkerPoint[]
   markerPickups?: MarkerPoint[]
+  /** major.minor from the log header, e.g. "5.0" */
+  gameVersion?: string
 }
 
 /** community-sourced fix for a contract whose real box sizes differ from the defaults */
@@ -452,31 +457,13 @@ export interface ContractOverride {
   commodities?: Record<string, number>
 }
 
-/** sent once, when a contract with hand-corrected box sizes ends */
-export interface BoxSizeReport {
+/** hand-fixed lines of a finished contract, "32:5,16:1" breakdowns */
+export interface CrowdVote {
+  game: string
+  contract: string
   missionId: string
-  title: string
-  generator?: string
-  contractName?: string
-  rank?: string
-  haulType?: string
-  pickup?: string
-  dataSource: DataSource
-  maxBoxSize: number
-  /** present = MAX BOX was hand-corrected from this */
-  originalMaxBoxSize?: number
-  boxSizeConfirmed: boolean
-  /** how the contract ended; untouched objectives on a completed run count as confirmed defaults */
   status: HistoryStatus
-  objectives: {
-    commodity: string
-    destination: string
-    scuAmount: number
-    boxes: BoxAllocation[]
-    /** present = breakdown was hand-corrected from this */
-    originalBoxes?: BoxAllocation[]
-    delivered: boolean
-  }[]
+  lines: { commodity: string; scu: number; boxes: string; pickup: string; destination: string }[]
 }
 
 export interface ObjectiveEvent {

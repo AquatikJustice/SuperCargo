@@ -26,6 +26,7 @@ const PATTERN_COMPLETE =
 const PATTERN_AWARD = /Added notification "Awarded\s+([\d,]+)\s+aUEC/
 // who am I; PlayerLeft carries a geid and only the local one means the contract is gone
 const PATTERN_IDENTITY = /<AccountLoginCharacterStatus_Character>.*?\bgeid (\d+)\b.*?\bname (\S+)/
+const PATTERN_VERSION = /> FileVersion: (\d+)\.(\d+)\./
 // shared = owner id only; joined/left = players on your contract
 const PATTERN_SHARED = /<MissionShared>.*ownerId\[([^\]]+)\].*missionId\[([^\]]+)\]/
 const PATTERN_JOINED = /<PlayerJoined>.*mission_id\s+([0-9a-f-]+)\s+-\s+player_id\s+(\d+)/
@@ -40,6 +41,7 @@ const PATTERN_QUIT = /CGame::OnDisconnected Client quitting game/
 
 export type ParsedLine =
   | { kind: 'identity'; geid: string; handle: string }
+  | { kind: 'version'; version: string }
   | { kind: 'marker'; missionId: string; generator: string; contractName: string; defId?: string }
   | { kind: 'accepted'; event: ContractAcceptedEvent; isHauling: boolean }
   | { kind: 'objective'; event: ObjectiveEvent }
@@ -81,6 +83,10 @@ export function parseLine(line: string, markers: Map<string, MarkerEntry>): Pars
 
   if ((match = PATTERN_IDENTITY.exec(line))) {
     return { kind: 'identity', geid: match[1], handle: match[2] }
+  }
+
+  if ((match = PATTERN_VERSION.exec(line))) {
+    return { kind: 'version', version: `${match[1]}.${match[2]}` }
   }
 
   if ((match = PATTERN_MARKER.exec(line))) {

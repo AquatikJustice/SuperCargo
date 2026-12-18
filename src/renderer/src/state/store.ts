@@ -25,7 +25,6 @@ import type {
   ManualPlacement,
   ScannedContract,
   StorAllCrate,
-  BoxSizeReport,
   CrewState,
   CrewMember,
   CrewMirror,
@@ -36,6 +35,7 @@ import type {
 } from '@shared/types'
 import { fixtureMap } from '@shared/hold'
 import { boxBreakdown, boxList, calculateBoxes } from '@shared/box'
+import { fillCrowd, voteLines } from '@shared/crowd'
 import { contractRef, contractParty } from '@shared/contract'
 import { applyMarkerBackfill } from '@shared/markerResolve'
 import { newRunId } from '@shared/run'
@@ -173,37 +173,15 @@ function makeLogContract(e: ContractAcceptedEvent, refIndex: number): HaulingCon
     contractName: e.contractName || undefined,
     commodityBoxSizes: e.commodityBoxSizes,
     markerDropoffs: e.markerDropoffs,
-    markerPickups: e.markerPickups
+    markerPickups: e.markerPickups,
+    gameVersion: e.gameVersion
   }
 }
 
-// one report per contract, at the end of its life, and only if something was corrected
-function reportBoxOutcome(c: HaulingContract, status: HistoryStatus): void {
-  const edited = c.originalMaxBoxSize != null || c.objectives.some((o) => o.originalBoxes)
-  if (!edited) return
-  const report: BoxSizeReport = {
-    missionId: c.id,
-    title: c.title,
-    generator: c.generator,
-    contractName: c.contractName,
-    rank: c.rank,
-    haulType: c.haulType,
-    pickup: c.pickup,
-    dataSource: c.dataSource,
-    maxBoxSize: c.maxBoxSize,
-    originalMaxBoxSize: c.originalMaxBoxSize,
-    boxSizeConfirmed: !!c.boxSizeConfirmed,
-    status,
-    objectives: c.objectives.map((o) => ({
-      commodity: o.commodity,
-      destination: o.destination,
-      scuAmount: o.scuAmount,
-      boxes: o.boxes,
-      originalBoxes: o.originalBoxes,
-      delivered: o.delivered
-    }))
-  }
-  window.supercargo.reportBoxSizes(report)
+function voteBoxes(c: HaulingContract, status: HistoryStatus): void {
+  if (!c.gameVersion || !c.contractName) return
+  const lines = voteLines(c)
+  if (lines.length) window.supercargo.crowdVote({ game: c.gameVersion, contract: c.contractName, missionId: c.id, status, lines })
 }
 
 // 4.10 fixed the spawn bug, undo the collapse
@@ -601,7 +579,9 @@ export const useStore = create<StoreState>((set, get, api) => {
       const cur = get()
       const ship = cur.settings.activeShip
       // members never solve; sig and game start stay here
-      const { routeSig: _sig, gameStart: _at, ...manifest } = manifestDoc()
+      const { routeSig: _sig, gameStart: _at, ...doc } = manifestDoc()
+      // boxes already carry the answers, every byte here is egress
+      const manifest = { ...doc, contracts: doc.contracts.map(({ crowdBoxes: _c, ...c }) => c) }
       const snap = {
         leader: cur.settings.crewName || 'Leader',
         ship,
@@ -671,8 +651,11 @@ export const useStore = create<StoreState>((set, get, api) => {
     return gridsFor(settings.activeShip, settings.installedModules[settings.activeShip] ?? [])
   }
 
-  const commit = (contracts: HaulingContract[], order?: string[]): void => {
+  const commit = (next: HaulingContract[], order?: string[]): void => {
     if (get().crew.role === 'member') return
+    // rebuilt lines get the crowd answer back
+    const pinned = new Set(Object.keys(get().loadedPins).map((k) => k.split('#')[0]))
+    const contracts = next.map((c) => fillCrowd(c, pinned))
     const nextOrd = nextOrder(contracts, order ?? get().order)
     // sync locked layout, no re-flow
     let layout = get().layout
@@ -689,6 +672,17 @@ export const useStore = create<StoreState>((set, get, api) => {
   // only main owns route ordering
   const isCompactWindow =
     typeof window !== 'undefined' && window.location.hash.replace('#', '') === 'compact'
+
+  // once per contract; main caches each type for hours
+  const askCrowd = (c: HaulingContract): void => {
+    if (isCompactWindow || !c.gameVersion || !c.contractName || c.crowdBoxes) return
+    void window.supercargo.crowdBoxes(c.gameVersion, c.contractName).then((answers) => {
+      const s = get()
+      if (!Object.keys(answers).length || s.crew.role === 'member' || !s.contracts.some((x) => x.id === c.id)) return
+      commit(s.contracts.map((x) => (x.id === c.id ? { ...x, crowdBoxes: answers } : x)))
+      scheduleReroute(get().stopOrder)
+    })
+  }
 
   // cargoless escorts never replace the hauler
   const applyGame = (): void => {
@@ -965,7 +959,7 @@ export const useStore = create<StoreState>((set, get, api) => {
 
   // newest first, deduped by id
   const archive = (contract: HaulingContract, status: HistoryStatus): void => {
-    reportBoxOutcome(contract, status)
+    voteBoxes(contract, status)
     // abandons stay out of history: rerolling contracts for a better offer is normal play
     if (status === 'abandoned') return
     const s = get()
@@ -1088,6 +1082,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     if (!opts.pendingOcr) announce(contract.id)
     scheduleReroute()
     drainShare(contract.id)
+    askCrowd(contract)
   }
 
   return crewLock({
@@ -1308,6 +1303,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         // OCR-held contracts announce themselves when they resolve, not now
         if (!willOcr) announce(contract.id)
         scheduleReroute()
+        askCrowd(contract)
         // share then accept: not on the contract screen yet
         const sharedAccept = (pendingShare.get(e.missionId) ?? []).some((s) => s.kind === 'shared')
         // a MissionShared/PlayerJoined that beat the accept applies now

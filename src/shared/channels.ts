@@ -48,7 +48,8 @@ export const IPC = {
   dataRefresh: 'data:refresh',
 
   telemetryStatus: 'telemetry:status',
-  telemetryBoxReport: 'telemetry:boxReport',
+  crowdBoxes: 'crowd:boxes',
+  crowdVote: 'crowd:vote',
 
   updaterCheck: 'updater:check',
   updaterQuitAndInstall: 'updater:quitAndInstall',

@@ -18,6 +18,7 @@ export function scanSessionLog(logPath: string): SessionScan {
   const sharedToMe = new Set<string>()
   const leftByOthers = new Set<string>() // missions someone else walked off
   let localGeid = ''
+  let version = ''
 
   for (const line of content.split(/\r?\n/)) {
     if (!line) continue
@@ -27,9 +28,12 @@ export function scanSessionLog(logPath: string): SessionScan {
       case 'identity':
         localGeid = parsed.geid
         break
+      case 'version':
+        version = parsed.version
+        break
       case 'accepted':
         if (parsed.isHauling) {
-          active.set(parsed.event.missionId, { accepted: parsed.event, objectives: [] })
+          active.set(parsed.event.missionId, { accepted: { ...parsed.event, gameVersion: version || undefined }, objectives: [] })
         }
         break
       case 'objective': {

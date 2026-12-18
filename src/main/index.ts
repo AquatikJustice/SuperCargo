@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, session, globalShortcut, sc
 import * as path from 'node:path'
 import * as fs from 'node:fs'
 import { IPC } from '@shared/channels'
-import type { AppSettings, AppMessage, ManifestDoc, HistoryDoc, OcrEditTally, OcrResult, OcrWaitState, BoxSizeReport, CrewSnapshot, CrewMember, CrewMirror, DataSyncResult } from '@shared/types'
+import type { AppSettings, AppMessage, ManifestDoc, HistoryDoc, OcrEditTally, OcrResult, OcrWaitState, CrowdVote, CrewSnapshot, CrewMember, CrewMirror, DataSyncResult } from '@shared/types'
 import { loadSettings, saveSettings, forcedSettings, loadManifest, saveManifest, loadHistory, saveHistory, loadWindowState, saveWindowState } from './store'
 import { detectInstalls, orderChannels, channelFromPath } from './installDetect'
 import { LogWatcher } from './logWatcher'
@@ -20,7 +20,7 @@ import { prunePending } from './ocr/samples'
 import * as contractData from './contractData'
 import * as telemetry from './telemetry'
 import * as usageStats from './usageStats'
-import * as boxReports from './boxReports'
+import * as crowdBoxes from './crowdBoxes'
 import * as crew from './crew'
 import appIcon from '../../resources/icon.png?asset'
 
@@ -705,9 +705,8 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.telemetryStatus, () => telemetry.status())
 
-  ipcMain.on(IPC.telemetryBoxReport, (_e, r: BoxSizeReport) => {
-    boxReports.report(settings, app.getVersion(), r)
-  })
+  ipcMain.handle(IPC.crowdBoxes, (_e, game: string, contract: string) => crowdBoxes.lookup(game, contract))
+  ipcMain.on(IPC.crowdVote, (_e, v: CrowdVote) => crowdBoxes.vote(settings, app.getVersion(), v))
 
   ipcMain.handle(IPC.gameState, () => game.state())
 

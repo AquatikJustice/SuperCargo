@@ -43,6 +43,26 @@ export function listBreakdown(sizes: number[]): string {
     .join(' + ')
 }
 
+// "32:5,16:1", the crowd table's form
+export function boxCode(boxes: BoxAllocation[]): string {
+  const counts = new Map<number, number>()
+  for (const b of boxes) if (b.count > 0) counts.set(b.scuSize, (counts.get(b.scuSize) ?? 0) + b.count)
+  return [...counts.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([s, n]) => `${s}:${n}`)
+    .join(',')
+}
+
+export function parseBoxCode(code: string): BoxAllocation[] | null {
+  const boxes: BoxAllocation[] = []
+  for (const part of code.split(',')) {
+    const m = /^(\d+):(\d+)$/.exec(part)
+    if (!m || !(BOX_SIZES as readonly number[]).includes(+m[1]) || +m[2] < 1) return null
+    boxes.push({ scuSize: +m[1], count: +m[2] })
+  }
+  return boxes.length ? boxes : null
+}
+
 export function boxList(boxes: BoxAllocation[]): number[] {
   const out: number[] = []
   for (const b of boxes) for (let i = 0; i < b.count; i++) out.push(b.scuSize)

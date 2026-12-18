@@ -26,7 +26,7 @@ import type {
   OcrWaitState,
   ContractDataStatus,
   DataSyncResult,
-  BoxSizeReport,
+  CrowdVote,
   CrewSnapshot,
   CrewMirror,
   CrewMember
@@ -137,8 +137,9 @@ const api = {
 
   getTelemetryStatus: (): Promise<{ uploaded: number; queued: number }> =>
     ipcRenderer.invoke(IPC.telemetryStatus),
-  reportBoxSizes: (report: BoxSizeReport): void =>
-    ipcRenderer.send(IPC.telemetryBoxReport, report),
+  crowdBoxes: (game: string, contract: string): Promise<Record<string, string>> =>
+    ipcRenderer.invoke(IPC.crowdBoxes, game, contract),
+  crowdVote: (vote: CrowdVote): void => ipcRenderer.send(IPC.crowdVote, vote),
 
   getAppVersion: (): Promise<string> => ipcRenderer.invoke(IPC.appVersion),
   getMessages: (): Promise<AppMessage[]> => ipcRenderer.invoke(IPC.messagesGet),
