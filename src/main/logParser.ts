@@ -30,6 +30,13 @@ const PATTERN_IDENTITY = /<AccountLoginCharacterStatus_Character>.*?\bgeid (\d+)
 const PATTERN_SHARED = /<MissionShared>.*ownerId\[([^\]]+)\].*missionId\[([^\]]+)\]/
 const PATTERN_JOINED = /<PlayerJoined>.*mission_id\s+([0-9a-f-]+)\s+-\s+player_id\s+(\d+)/
 const PATTERN_LEFT = /<PlayerLeft>.*mission_id\s+([0-9a-f-]+)\s+-\s+player_id\s+(\d+)/
+// fires on every zone crossing; 5.0 planets nest sector_ > cluster_ > location_
+const PATTERN_ZONE = /<RequestLocationInventory>.*?Location\[([^\]\s(]+)(?:\s*\(([^)]*)\))?\]/
+const PATTERN_ZONE_AREA = /^(sector|cluster)_/i
+const PATTERN_SHARD = /<Join PU>.*?shard\[([^\]]+)\]|<Update Shard Id> New Shard Id: ([A-Za-z0-9_]+)/
+// only logged on leaving the pilot seat, never on sitting down
+const PATTERN_PILOT_LEFT = /<Vehicle Control Flow>.*?Local client node \[\d+\] releasing control token for '([A-Za-z0-9_]+?)_\d+'/
+const PATTERN_QUIT = /CGame::OnDisconnected Client quitting game/
 
 export type ParsedLine =
   | { kind: 'identity'; geid: string; handle: string }
@@ -40,7 +47,15 @@ export type ParsedLine =
   | { kind: 'completeNotice'; missionId: string }
   | { kind: 'awarded'; amount: number }
   | { kind: 'share'; event: ShareEvent }
+  | { kind: 'game'; event: LogGameEvent }
   | null
+
+export type LogGameEvent = { at: number } & (
+  | { kind: 'zone'; id: string; name: string; site: boolean }
+  | { kind: 'shard'; id: string }
+  | { kind: 'pilotLeft'; cls: string }
+  | { kind: 'quit' }
+)
 
 const byIndex = (marks?: MarkerPoint[]): MarkerPoint[] | undefined =>
   marks?.length ? [...marks].sort((a, b) => a.index - b.index) : undefined
@@ -147,5 +162,24 @@ export function parseLine(line: string, markers: Map<string, MarkerEntry>): Pars
     return { kind: 'share', event: { missionId: match[1], kind: 'left', actorId: match[2] } }
   }
 
+  return parseGameLine(line)
+}
+
+const lineTime = (line: string): number => Date.parse(parseTimestamp(line) ?? '') || Date.now()
+
+export function parseGameLine(line: string): ParsedLine {
+  let match: RegExpExecArray | null
+  if ((match = PATTERN_ZONE.exec(line))) {
+    const id = match[1]
+    const name = match[2]?.trim() || id.replace(/_/g, ' ')
+    return { kind: 'game', event: { kind: 'zone', id, name, site: !PATTERN_ZONE_AREA.test(id), at: lineTime(line) } }
+  }
+  if ((match = PATTERN_SHARD.exec(line))) {
+    return { kind: 'game', event: { kind: 'shard', id: match[1] ?? match[2], at: lineTime(line) } }
+  }
+  if ((match = PATTERN_PILOT_LEFT.exec(line))) {
+    return { kind: 'game', event: { kind: 'pilotLeft', cls: match[1], at: lineTime(line) } }
+  }
+  if (PATTERN_QUIT.test(line)) return { kind: 'game', event: { kind: 'quit', at: lineTime(line) } }
   return null
 }

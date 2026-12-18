@@ -13,6 +13,7 @@ import Typeahead from '../components/Typeahead'
 import TurnInModal from '../components/TurnInModal'
 import BoxEditModal from '../components/BoxEditModal'
 import MergeModal, { MergeIcon } from '../components/MergeModal'
+import { StopQt } from '../components/GameBits'
 
 const ITEM_GRID = '118px 1fr minmax(160px, 1fr) 70px 104px'
 
@@ -756,6 +757,7 @@ function StopHeader({ stop, offCount = 0, onSplit }: { stop: Stop; offCount?: nu
       >
         {stop.destination || stop.name}
       </span>
+      <StopQt name={stop.destination || stop.name} />
       {stop.done && (
         <span
           style={{

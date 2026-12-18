@@ -7,6 +7,7 @@ import Typeahead from './Typeahead'
 import { shipCapacity } from '@shared/shipModules'
 import { hasGridMarkup } from '@shared/cargoGrids'
 import { DISCORD_URL } from '@shared/legal'
+import { QtTimer, ShardChip } from './GameBits'
 
 function useOutsideClose<T extends HTMLElement>(): {
   open: boolean
@@ -89,6 +90,12 @@ export default function TopBar(): React.ReactElement {
           </WriteOnly>
         )}
         <ShipPicker narrow={narrow} />
+        {!narrow && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 22, marginLeft: 26, minWidth: 0 }}>
+            <ShardChip />
+            <QtTimer />
+          </div>
+        )}
       </div>
 
       <div className="no-drag" style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
@@ -529,6 +536,7 @@ function ShipPicker({ narrow }: { narrow?: boolean }): React.ReactElement {
   const ships = useStore((s) => s.ships)
   const gridFacesRev = useStore((s) => s.gridFacesRev)
   const updateSettings = useStore((s) => s.updateSettings)
+  const pickShip = useStore((s) => s.pickShip)
   const canEdit = useCanEdit()
   const { open, setOpen, ref } = useOutsideClose<HTMLDivElement>()
   const shipNames = useMemo(() => ships.map((s) => s.name), [ships])
@@ -595,6 +603,7 @@ function ShipPicker({ narrow }: { narrow?: boolean }): React.ReactElement {
           </svg>
         )}
       </Btn>
+      {canEdit && <AutoShip short={narrow} />}
 
       {open && (
         <div
@@ -656,7 +665,7 @@ function ShipPicker({ narrow }: { narrow?: boolean }): React.ReactElement {
             search
             warn={needsGrid}
             warnTitle="Cargo grid not mapped for loading yet"
-            onSelect={(name) => void updateSettings({ activeShip: name })}
+            onSelect={pickShip}
             placeholder="Search ships..."
           />
         </div>
@@ -699,6 +708,35 @@ function ShipPicker({ narrow }: { narrow?: boolean }): React.ReactElement {
         </span>
       )}
     </div>
+  )
+}
+
+function AutoShip({ short }: { short?: boolean }): React.ReactElement | null {
+  const on = useStore((s) => s.settings.shipAutoDetect)
+  const feedOff = useStore((s) => s.game.feed === 'off')
+  const setShipAutoDetect = useStore((s) => s.setShipAutoDetect)
+  if (feedOff) return null
+  return (
+    <Btn
+      onClick={() => setShipAutoDetect(!on)}
+      title="Switch to the ship you're flying in game. Picking a ship yourself turns this off."
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 7,
+        flex: 'none',
+        border: `1px solid ${on ? C.accBorder : 'rgba(255,255,255,0.14)'}`,
+        background: 'transparent',
+        padding: '4px 9px',
+        cursor: 'pointer'
+      }}
+      hoverStyle={{ border: `1px solid ${C.acc}` }}
+    >
+      <Switch on={on} />
+      <span style={{ fontFamily: F.display, fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', color: on ? C.text : C.dim, whiteSpace: 'nowrap' }}>
+        {short ? 'AUTO' : 'AUTO-DETECT'}
+      </span>
+    </Btn>
   )
 }
 

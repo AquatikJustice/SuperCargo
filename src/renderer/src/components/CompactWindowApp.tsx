@@ -4,6 +4,7 @@ import { C, F } from '../theme'
 import { buildLoadingSteps, filterDeferredSteps, type LoadingStep } from '../state/loading'
 import { offGridByObjective, objectiveStops, pickupVisitKey } from '../state/manifest'
 import type { OcrWaitState } from '@shared/types'
+import { clock, useStopEta } from './GameBits'
 
 const WHITE = '#eaf1f7'
 const GREEN = '#8fe9b0'
@@ -110,6 +111,7 @@ export default function CompactWindowApp(): React.ReactElement {
     [contracts]
   )
   const stopCounter = step ? `${visitIdx + 1}/${visits.length}` : ''
+  const eta = useStopEta(step?.label ?? '')
 
   const contentRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -138,7 +140,7 @@ export default function CompactWindowApp(): React.ReactElement {
           )
         ) : (
           <>
-            <Chip title={step.label} counter={stopCounter} opacity={opacity} />
+            <Chip title={step.label} eta={eta} counter={stopCounter} opacity={opacity} />
 
             <Panel opacity={opacity}>
               <div style={{ display: 'flex', flexDirection: 'column', padding: '4px 0' }}>
@@ -224,7 +226,7 @@ function SharedWaitCard({ wait, opacity }: { wait: OcrWaitState; opacity: number
   )
 }
 
-function Chip({ title, counter, opacity }: { title: string; counter: string; opacity: number }): React.ReactElement {
+function Chip({ title, eta, counter, opacity }: { title: string; eta: number | null; counter: string; opacity: number }): React.ReactElement {
   return (
     <div
       style={{
@@ -239,20 +241,11 @@ function Chip({ title, counter, opacity }: { title: string; counter: string; opa
         boxShadow: '0 0 16px rgba(255,210,30,0.28), inset 0 1px 0 rgba(255,255,255,0.12)'
       }}
     >
-      <span
-        style={{
-          fontSize: 16,
-          fontWeight: 700,
-          letterSpacing: '0.05em',
-          color: '#f1f7fc',
-          textTransform: 'uppercase',
-          minWidth: 0,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap'
-        }}
-      >
-        {title}
+      <span style={{ display: 'flex', alignItems: 'baseline', minWidth: 0, fontSize: 16, fontWeight: 700, letterSpacing: '0.05em', color: '#f1f7fc', whiteSpace: 'nowrap' }}>
+        <span style={{ textTransform: 'uppercase', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
+        {eta != null && (
+          <span style={{ flex: 'none', color: C.amber, fontVariantNumeric: 'tabular-nums' }}>&nbsp;- ETA: {clock(eta)}</span>
+        )}
       </span>
       <span style={{ fontFamily: F.mono, fontSize: 11, color: 'rgba(185,210,235,0.8)', flex: 'none' }}>
         STOP {counter}

@@ -6,6 +6,7 @@ import type {
   ManifestDoc,
   HistoryDoc,
   WatcherStatus,
+  GameState,
   DetectedInstalls,
   ContractAcceptedEvent,
   ObjectiveEvent,
@@ -75,6 +76,7 @@ const api = {
   getUexGridFaces: (): Promise<GridFacesRoster | null> => ipcRenderer.invoke(IPC.uexGetGridFaces),
 
   getWatcherStatus: (): Promise<WatcherStatus> => ipcRenderer.invoke(IPC.watcherStatus),
+  getGameState: (): Promise<GameState> => ipcRenderer.invoke(IPC.gameState),
   restartWatcher: (): Promise<boolean> => ipcRenderer.invoke(IPC.watcherRestart),
   scanSession: (): Promise<SessionScan> => ipcRenderer.invoke(IPC.scanSession),
 
@@ -148,6 +150,7 @@ const api = {
 
   onWatcherStatus: (cb: (s: WatcherStatus) => void): Unsubscribe =>
     on(IPC.evtWatcherStatus, cb),
+  onGameState: (cb: (s: GameState) => void): Unsubscribe => on(IPC.evtGameState, cb),
   onContractAccepted: (cb: (e: ContractAcceptedEvent) => void): Unsubscribe =>
     on(IPC.evtContractAccepted, cb),
   onObjective: (cb: (e: ObjectiveEvent) => void): Unsubscribe => on(IPC.evtObjective, cb),

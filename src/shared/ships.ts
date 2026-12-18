@@ -15,6 +15,8 @@ export interface Ship {
   /** hull scu without modules */
   baseScu?: number
   modules?: ShipModule[]
+  /** game class names, special editions included */
+  classes?: string[]
 }
 
 export const DEFAULT_SHIP = "Drake Ironclad"

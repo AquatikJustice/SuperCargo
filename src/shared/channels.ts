@@ -20,6 +20,7 @@ export const IPC = {
 
   watcherStatus: 'watcher:status',
   watcherRestart: 'watcher:restart',
+  gameState: 'game:state',
   scanSession: 'watcher:scanSession',
 
   windowControl: 'window:control',
@@ -59,6 +60,7 @@ export const IPC = {
 
   // push events (main -> renderer)
   evtWatcherStatus: 'evt:watcher:status',
+  evtGameState: 'evt:game:state',
   evtContractAccepted: 'evt:contract:accepted',
   evtObjective: 'evt:objective',
   evtContractEnded: 'evt:contract:ended',

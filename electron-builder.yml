@@ -48,6 +48,12 @@ extraResources:
     filter:
       - '*.onnx'
       - charset.json
+  # the SDK licence requires its terms and our notice to travel with the converted schema
+  - from: src/main/gamefeed
+    to: licenses/starcitizen-sdk
+    filter:
+      - LICENSE
+      - NOTICE.md
 
 # tesseract.js loads its worker script + wasm core from disk at runtime; they
 # must live outside the asar archive or recognition fails in the packaged app.

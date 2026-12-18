@@ -2,7 +2,7 @@
 
 import { EventEmitter } from 'node:events'
 import * as fs from 'node:fs'
-import { parseLine, type MarkerEntry } from './logParser'
+import { parseGameLine, parseLine, type LogGameEvent, type MarkerEntry } from './logParser'
 import type {
   ContractAcceptedEvent,
   ObjectiveEvent,
@@ -21,6 +21,7 @@ export interface LogWatcherEvents {
   ended: (e: ContractEndedEvent) => void
   paid: (e: ContractPaidEvent) => void
   share: (e: ShareEvent) => void
+  game: (e: LogGameEvent) => void
 }
 
 export class LogWatcher extends EventEmitter {
@@ -131,6 +132,7 @@ export class LogWatcher extends EventEmitter {
       if (this.firstOpen) {
         // skip existing content, but the login identity sits at the top and left-events need it
         this.primeIdentity(st.size)
+        this.primeGame(st.size)
         this.position = st.size
         this.lastSize = st.size
         this.firstOpen = false
@@ -187,6 +189,29 @@ export class LogWatcher extends EventEmitter {
     }
   }
 
+  // where you are and what you flew sit earlier in the log than the tail starts
+  private primeGame(size: number): void {
+    if (this.fd === null) return
+    const chunk = Buffer.alloc(4 << 20)
+    let pos = 0
+    let rest = ''
+    try {
+      while (pos < size) {
+        const read = fs.readSync(this.fd, chunk, 0, Math.min(chunk.length, size - pos), pos)
+        if (!read) break
+        pos += read
+        const lines = (rest + chunk.subarray(0, read).toString('utf8')).split(/\r?\n/)
+        rest = lines.pop() ?? ''
+        for (const raw of lines) {
+          const parsed = parseGameLine(raw)
+          if (parsed?.kind === 'game') this.emit('game', parsed.event)
+        }
+      }
+    } catch {
+      /* the live tail fills it in */
+    }
+  }
+
   private processLine(line: string): void {
     const parsed = parseLine(line, this.markers)
     if (!parsed) return
@@ -211,6 +236,9 @@ export class LogWatcher extends EventEmitter {
         break
       case 'identity':
         this.localGeid = parsed.geid
+        break
+      case 'game':
+        this.emit('game', parsed.event)
         break
       case 'share': {
         const e = parsed.event

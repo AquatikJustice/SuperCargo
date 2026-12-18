@@ -5,6 +5,7 @@ import type {
   DeliveryObjective,
   BoxAllocation,
   WatcherStatus,
+  GameState,
   UpdateState,
   ContractAcceptedEvent,
   ObjectiveEvent,
@@ -44,6 +45,7 @@ import { isRosterShip } from '@shared/uexMap'
 import { withModules } from '@shared/shipModules'
 import { isSystemDestination } from '@shared/contract'
 import { resolveLogLocation } from '@shared/logLocation'
+import { gamePlace, gameShip } from '@shared/gameMatch'
 import { commodityName } from '@shared/commodity'
 import { gridCapacity, gridsFor, loadableGrids, offGridFor, pinShipMarkup, setGridFaces, shipMarkup, type CargoGrid } from '@shared/cargoGrids'
 import { activeContracts, destinationsInOrder, toHistoryEntry } from './manifest'
@@ -98,6 +100,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   contributeTrainingData: false,
   telemetryClientId: '',
   crewName: '',
+  gameFeedPassphrase: '',
+  shipAutoDetect: true,
   shareUsageStats: true,
   alwaysOnTop: false,
   theme: 'dark',
@@ -222,6 +226,9 @@ interface StoreState {
   showBoxMath: boolean
   settings: AppSettings
   watcher: WatcherStatus
+  /** live, this PC only: never persisted, mirrored or sent to crew */
+  game: GameState
+  gameStart: string
   runId: string
   contracts: HaulingContract[]
   order: string[]
@@ -388,6 +395,8 @@ interface StoreState {
   planMerge: (nodeKey: string, at: number, ids: string[], anchors: string[]) => Promise<MergePick | null>
   splitPickups: (keys: string[]) => void
   setStartLocation: (loc: string) => void
+  pickShip: (name: string) => void
+  setShipAutoDetect: (on: boolean) => void
   setBoxLoose: (key: string, loose: boolean, at?: string) => void
   setLooseSpot: (key: string, placement: ManualPlacement) => void
   addStorAll: (crate: StorAllCrate) => void
@@ -591,8 +600,8 @@ export const useStore = create<StoreState>((set, get, api) => {
       crewTimer = null
       const cur = get()
       const ship = cur.settings.activeShip
-      // members never solve, the sig is ours alone
-      const { routeSig: _sig, ...manifest } = manifestDoc()
+      // members never solve; sig and game start stay here
+      const { routeSig: _sig, gameStart: _at, ...manifest } = manifestDoc()
       const snap = {
         leader: cur.settings.crewName || 'Leader',
         ship,
@@ -632,6 +641,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       order: doc.order,
       stopOrder: doc.stopOrder ?? [],
       startLocation: doc.startLocation ?? '',
+      gameStart: doc.gameStart ?? '',
       currentLocation: doc.currentLocation ?? '',
       isRouteAuto: doc.isRouteAuto ?? true,
       looseBoxes: doc.loose ?? [],
@@ -652,8 +662,8 @@ export const useStore = create<StoreState>((set, get, api) => {
   }
 
   const manifestDoc = (): ManifestDoc => {
-    const { runId, contracts, order, stopOrder, layout, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, looseBoxes, looseSpots, looseAt, deferredObjectives, grabbedObjectives, visitPins, autoBeforeMerge, dismissedMissions, storAlls, route, routeSig } = get()
-    return { runId, contracts, order, stopOrder, layout: layout ?? undefined, startLocation, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, loose: looseBoxes, looseSpots, looseAt, deferred: deferredObjectives, grabbed: grabbedObjectives, pins: visitPins, pinsAuto: autoBeforeMerge, dismissed: dismissedMissions, storAlls, route: route ?? undefined, routeSig }
+    const { runId, contracts, order, stopOrder, layout, startLocation, gameStart, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, looseBoxes, looseSpots, looseAt, deferredObjectives, grabbedObjectives, visitPins, autoBeforeMerge, dismissedMissions, storAlls, route, routeSig } = get()
+    return { runId, contracts, order, stopOrder, layout: layout ?? undefined, startLocation, gameStart, currentLocation, isRouteAuto, loadedPins, loadingActive, loadingIdx, loadingSteps, loadingBoxes, loose: looseBoxes, looseSpots, looseAt, deferred: deferredObjectives, grabbed: grabbedObjectives, pins: visitPins, pinsAuto: autoBeforeMerge, dismissed: dismissedMissions, storAlls, route: route ?? undefined, routeSig }
   }
 
   const holdGrids = (): CargoGrid[] => {
@@ -679,6 +689,24 @@ export const useStore = create<StoreState>((set, get, api) => {
   // only main owns route ordering
   const isCompactWindow =
     typeof window !== 'undefined' && window.location.hash.replace('#', '') === 'compact'
+
+  // cargoless escorts never replace the hauler
+  const applyGame = (): void => {
+    const s = get()
+    if (isCompactWindow || s.crew.role === 'member') return
+    if (s.settings.shipAutoDetect) {
+      const ship = gameShip(s.game, s.ships)
+      if (ship && ship !== s.settings.activeShip) void s.updateSettings({ activeShip: ship })
+    }
+    const moved = s.loadingActive || Object.keys(s.visitPins).length > 0 || s.contracts.some((c) => c.objectives.some((o) => o.pickedUpAt?.length))
+    if (moved) return
+    const at = s.game.feed === 'off' ? '' : gamePlace(s.game, s.locations)
+    if (at === null || at === s.gameStart) return
+    set({ gameStart: at })
+    persist()
+    if (!s.startLocation) scheduleReroute()
+  }
+
   let rerouteTimer: ReturnType<typeof setTimeout> | null = null
   let forceNext = false
   // stop baseline from before it joined (objectives arrive later)
@@ -698,8 +726,9 @@ export const useStore = create<StoreState>((set, get, api) => {
         if ((o.pickedUpAt?.length ?? 0) > 0 && !o.delivered && o.turnedInScu === undefined) aboard.add(o.id)
     return aboard
   }
+  const startOf = (s: StoreState): string => s.startLocation || s.gameStart
   const routeArgs = (s: StoreState, stops: string[] | undefined, pins: Record<string, number>): RouteArgs => {
-    const { contracts, locations, settings, startLocation, currentLocation, deferredObjectives, grabbedObjectives, looseBoxes, looseAt, storAlls } = s
+    const { contracts, locations, settings, currentLocation, deferredObjectives, grabbedObjectives, looseBoxes, looseAt, storAlls } = s
     const installed = settings.installedModules[settings.activeShip] ?? []
     const crates = storAlls[settings.activeShip]
     const active = contracts.filter((c) => !c.pendingOcr)
@@ -708,7 +737,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       active,
       locations,
       gridCapacity(settings.activeShip, installed),
-      startLocation,
+      startOf(s),
       loadableGrids(settings.activeShip, installed),
       stops,
       deferredObjectives,
@@ -796,7 +825,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     })
   const routeInputs = (s: StoreState): unknown[] => [
     s.contracts, s.locations, s.settings.activeShip, (s.settings.installedModules[s.settings.activeShip] ?? []).join(),
-    s.startLocation, s.currentLocation, s.isRouteAuto, s.stopOrder, s.visitPins, s.deferredObjectives,
+    startOf(s), s.currentLocation, s.isRouteAuto, s.stopOrder, s.visitPins, s.deferredObjectives,
     s.grabbedObjectives, s.looseBoxes, s.looseAt, s.storAlls
   ]
   // ticks, turn-ins, position, stashes and data syncs leave the route alone
@@ -808,7 +837,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       c.objectives.map((o) => [o.id, o.scuAmount, o.destination, o.boxes, o.pickups, o.pickupScu, !!o.delivered])
     ])
     return JSON.stringify([
-      s.appVersion, ship, installed, loadableGrids(ship, installed), s.storAlls[ship] ?? [], s.startLocation,
+      s.appVersion, ship, installed, loadableGrids(ship, installed), s.storAlls[ship] ?? [], startOf(s),
       s.isRouteAuto, s.isRouteAuto ? [] : s.stopOrder, s.visitPins, s.deferredObjectives, s.grabbedObjectives, contracts
     ])
   }
@@ -1068,6 +1097,8 @@ export const useStore = create<StoreState>((set, get, api) => {
     showBoxMath: true,
     settings: DEFAULT_SETTINGS,
     watcher: { connected: false, path: null, pollIntervalMs: 200, channel: null },
+    game: { feed: 'off' },
+    gameStart: '',
     runId: '',
     contracts: [],
     order: [],
@@ -1187,6 +1218,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         order: nextOrder(restored, manifest.order),
         stopOrder: manifest.stopOrder ?? [],
         startLocation: manifest.startLocation ?? '',
+        gameStart: manifest.gameStart ?? '',
         currentLocation: manifest.currentLocation ?? '',
         isRouteAuto: manifest.isRouteAuto ?? true,
         looseBoxes: manifest.loose ?? [],
@@ -1249,6 +1281,12 @@ export const useStore = create<StoreState>((set, get, api) => {
       }))
 
       track(window.supercargo.onWatcherStatus((s) => set({ watcher: s })))
+      const onGame = (g: GameState): void => {
+        set({ game: g })
+        applyGame()
+      }
+      track(window.supercargo.onGameState(onGame))
+      void window.supercargo.getGameState().then(onGame)
       track(window.supercargo.onUpdate((u) => set({ update: u })))
       track(window.supercargo.onContractAccepted((e: ContractAcceptedEvent) => {
         // a member's own log can't touch the leader's run
@@ -1379,6 +1417,7 @@ export const useStore = create<StoreState>((set, get, api) => {
           order: doc.order,
           stopOrder: doc.stopOrder ?? [],
           startLocation: doc.startLocation ?? '',
+          gameStart: doc.gameStart ?? '',
           currentLocation: doc.currentLocation ?? '',
           isRouteAuto: doc.isRouteAuto ?? true,
           looseBoxes: doc.loose ?? [],
@@ -1779,6 +1818,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         layout: null,
         loadedPins: {},
         startLocation: '',
+        gameStart: '',
         stopOrder: [],
         isRouteAuto: true,
         looseBoxes: [],
@@ -1792,6 +1832,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         loadingIdx: 0
       })
       persist()
+      applyGame()
     },
 
     toggleObjectiveDelivered: (contractId, objectiveId) => {
@@ -2193,6 +2234,15 @@ export const useStore = create<StoreState>((set, get, api) => {
       set({ startLocation: loc, currentLocation: '', isRouteAuto: true, visitPins: {}, autoBeforeMerge: false })
       persist()
       scheduleReroute()
+    },
+
+    pickShip: (name) => {
+      if (name === get().settings.activeShip) return
+      void get().updateSettings({ activeShip: name, shipAutoDetect: false })
+    },
+
+    setShipAutoDetect: (on) => {
+      void get().updateSettings({ shipAutoDetect: on }).then(applyGame)
     },
 
     setBoxLoose: (key, loose, at) => {

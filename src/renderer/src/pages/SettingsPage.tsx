@@ -44,6 +44,56 @@ function Section({ title }: { title: string }): React.ReactElement {
   )
 }
 
+const FEED_PILL: Record<string, [string, string]> = {
+  off: [C.dim, 'OFF'],
+  waiting: [C.amber, 'WAITING FOR GAME'],
+  live: [C.green, 'CONNECTED'],
+  badPassphrase: [C.red, 'PASSPHRASE REJECTED']
+}
+
+function GameFeedRows(): React.ReactElement {
+  const saved = useStore((s) => s.settings.gameFeedPassphrase)
+  const feed = useStore((s) => s.game.feed)
+  const updateSettings = useStore((s) => s.updateSettings)
+  const [draft, setDraft] = useState('')
+  const [color, label] = FEED_PILL[feed] ?? FEED_PILL.off
+  const save = (): void => {
+    if (!draft.trim()) return
+    void updateSettings({ gameFeedPassphrase: draft.trim() })
+    setDraft('')
+  }
+  return (
+    <>
+      <div style={rowStyle}>
+        <span style={keyStyle}>Passphrase</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+          <input
+            type="password"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && save()}
+            placeholder={saved ? 'Saved. Paste a new one to replace it' : 'Paste it from the game'}
+            style={{ flex: 1, minWidth: 0, fontFamily: F.mono, fontSize: 13, background: 'transparent', color: C.text, border: `1px solid ${C.lineStrong}`, padding: '6px 9px', outline: 'none' }}
+          />
+          <Pill color={color} text={label} />
+          <SmallBtn onClick={save}>SAVE</SmallBtn>
+          {saved && <SmallBtn onClick={() => void updateSettings({ gameFeedPassphrase: '' })}>TURN OFF</SmallBtn>}
+        </div>
+      </div>
+      <div style={{ ...rowStyle, alignItems: 'start' }}>
+        <span style={keyStyle}>How to turn it on</span>
+        <div style={{ fontFamily: F.body, fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+          Optional. In Star Citizen, open Options &gt; Comms, FOIP, VR &amp; Head Tracking and scroll to the end. Set Game Telemetry to Yes, click
+          Game Telemetry Passphrase to copy it, and paste it here. Set Game Telemetry Debug Info to Yes as well to see your shard's name.
+          <br />
+          With it on, SuperCargo knows where you are, what you're flying and your quantum ETA without waiting on the game log. It only reads,
+          and none of it leaves your PC. Without it, everything still works from the game log.
+        </div>
+      </div>
+    </>
+  )
+}
+
 export default function SettingsPage(): React.ReactElement {
   const settings = useStore((s) => s.settings)
   const updateSettings = useStore((s) => s.updateSettings)
@@ -231,6 +281,9 @@ export default function SettingsPage(): React.ReactElement {
           )}
         </div>
       </div>
+
+      <Section title="GAME FEED" />
+      <GameFeedRows />
 
       <Section title="DATA" />
       <div style={rowStyle}>

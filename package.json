@@ -35,6 +35,8 @@
     "dist:beta:linux": "electron-vite build && electron-builder --linux --publish never -c electron-builder.beta.yml"
   },
   "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.7.15",
     "@supabase/supabase-js": "^2.115.0",
     "electron-updater": "^6.3.9",
     "onnxruntime-node": "^1.27.0",

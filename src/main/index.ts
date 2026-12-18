@@ -6,6 +6,7 @@ import type { AppSettings, AppMessage, ManifestDoc, HistoryDoc, OcrEditTally, Oc
 import { loadSettings, saveSettings, forcedSettings, loadManifest, saveManifest, loadHistory, saveHistory, loadWindowState, saveWindowState } from './store'
 import { detectInstalls, orderChannels, channelFromPath } from './installDetect'
 import { LogWatcher } from './logWatcher'
+import { GameInfo } from './gameState'
 import { initUpdater, checkForUpdates, quitAndInstall } from './updater'
 import { loadCachedRoster, loadCachedLocations, loadCachedCommodities, loadCachedGridFaces, loadCachedContractOverrides, workingTreeData } from './uex'
 import { seedCacheIfNeeded, refreshFromRepo } from './dataSync'
@@ -26,6 +27,7 @@ import appIcon from '../../resources/icon.png?asset'
 let mainWindow: BrowserWindow | null = null
 let compactWindow: BrowserWindow | null = null
 let watcher: LogWatcher | null = null
+const game = new GameInfo()
 let settings: AppSettings = loadSettings()
 
 function isExternalUrl(url: string): boolean {
@@ -544,6 +546,7 @@ function startWatcher(): void {
   watcher.on('ended', (e) => send(IPC.evtContractEnded, e))
   watcher.on('paid', (e) => send(IPC.evtContractPaid, e))
   watcher.on('share', (e) => send(IPC.evtContractShare, e))
+  watcher.on('game', (e) => game.onLog(e))
   watcher.start()
 }
 
@@ -589,6 +592,7 @@ function registerIpc(): void {
     if (patch.ocrHotkey !== undefined && patch.ocrHotkey !== prev.ocrHotkey) {
       registerHotkey()
     }
+    if (patch.gameFeedPassphrase !== undefined) game.feed.setPassphrase(settings.gameFeedPassphrase)
     if (patch.ocrLowMemory !== undefined && patch.ocrLowMemory !== prev.ocrLowMemory) {
       releaseEngine()
     }
@@ -705,6 +709,8 @@ function registerIpc(): void {
     boxReports.report(settings, app.getVersion(), r)
   })
 
+  ipcMain.handle(IPC.gameState, () => game.state())
+
   ipcMain.handle(IPC.watcherStatus, () =>
     watcher ? watcher.status() : {
       connected: false,
@@ -811,7 +817,9 @@ if (!gotLock) {
     registerIpc()
     autoDetectLogPath()
     createWindow()
+    game.on('change', (s) => broadcast(IPC.evtGameState, s))
     startWatcher()
+    game.feed.setPassphrase(settings.gameFeedPassphrase)
     registerHotkey()
     prunePending()
 
@@ -870,6 +878,7 @@ if (!gotLock) {
 
   app.on('window-all-closed', () => {
     watcher?.stop()
+    game.feed.stop()
     if (process.platform !== 'darwin') app.quit()
   })
 }

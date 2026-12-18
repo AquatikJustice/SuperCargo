@@ -109,6 +109,23 @@ export interface WatcherStatus {
   error?: string
 }
 
+export interface GamePlace {
+  id: string
+  name: string
+}
+
+/** live from the game; stays on this PC, never persisted, mirrored or uploaded */
+export interface GameState {
+  feed: 'off' | 'waiting' | 'live' | 'badPassphrase'
+  /** outermost first, ends at the deepest place known */
+  location?: { path: GamePlace[]; source: 'feed' | 'log' }
+  ship?: { cls: string; name?: string; source: 'feed' | 'log' }
+  seated?: boolean
+  landed?: boolean
+  qt?: { state: string; dest?: GamePlace; arriveAt?: number }
+  shard?: { id: string; name?: string }
+}
+
 /** saved orbit camera for the 3D cargo grid */
 export interface GridView {
   pos: [number, number, number]
@@ -166,6 +183,10 @@ export interface AppSettings {
   telemetryClientId: string
   /** just a label, not an account */
   crewName: string
+  /** from the game's options; empty = feed off */
+  gameFeedPassphrase: string
+  /** follow the ship flown in game; a hand pick turns it off */
+  shipAutoDetect: boolean
 
   /** anonymous usage snapshot on launch; on by default */
   shareUsageStats: boolean
@@ -317,6 +338,8 @@ export interface ManifestDoc {
   layout?: CargoLayout
   /** empty = let the solver pick the start */
   startLocation?: string
+  /** where the game had you before the run moved; start fallback, never shown */
+  gameStart?: string
   /** where the last pickup/turn-in happened; the router plans from here */
   currentLocation?: string
   /** false = the user hand-ordered the stops; preserve it across a restart */

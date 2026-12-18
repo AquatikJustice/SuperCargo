@@ -29,6 +29,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   contributeTrainingData: false,
   telemetryClientId: '',
   crewName: '',
+  gameFeedPassphrase: '',
+  shipAutoDetect: true,
   shareUsageStats: true,
   alwaysOnTop: false,
   theme: 'dark',
