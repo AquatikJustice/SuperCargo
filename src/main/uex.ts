@@ -21,6 +21,8 @@ const LOCATIONS_FILE = 'uex-locations.json'
 const COMMODITIES_FILE = 'uex-commodities.json'
 const GRIDFACES_FILE = 'uex-grid-faces.json'
 const OVERRIDES_FILE = 'uex-contract-overrides.json'
+// workers/box-lookup; empty asks Supabase directly
+const CROWD_LOOKUP_URL = ''
 
 function cachePath(file: string): string {
   return path.join(app.getPath('userData'), file)
@@ -96,13 +98,14 @@ export function loadCachedContractOverrides(): ContractOverride[] {
   return []
 }
 
-// egress valve: "crowdBoxes": false on main stops every client asking
-export function crowdBoxesAllowed(): boolean {
+// set on main, no release: crowdBoxes false = off, crowdLookupUrl moves the edge cache
+export function crowdConfig(): { on: boolean; lookupUrl: string } {
   const file = workingTreeData('contract-overrides.json') ?? cachePath(OVERRIDES_FILE)
   try {
-    return (JSON.parse(fs.readFileSync(file, 'utf8')) as { crowdBoxes?: boolean }).crowdBoxes !== false
+    const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { crowdBoxes?: boolean; crowdLookupUrl?: string }
+    return { on: j.crowdBoxes !== false, lookupUrl: typeof j.crowdLookupUrl === 'string' ? j.crowdLookupUrl : CROWD_LOOKUP_URL }
   } catch {
-    return true
+    return { on: true, lookupUrl: CROWD_LOOKUP_URL }
   }
 }
 

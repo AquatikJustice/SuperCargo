@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import { app } from 'electron'
 import type { AppSettings, CrowdVote } from '@shared/types'
 import { SUPABASE_URL, SUPABASE_KEY } from './telemetry'
-import { crowdBoxesAllowed } from './uex'
+import { crowdConfig } from './uex'
 
 const FRESH_MS = 6 * 60 * 60 * 1000
 
@@ -52,17 +52,32 @@ function rpc(fn: string, body: unknown): Promise<Response> {
   })
 }
 
+// the edge cache first; Supabase only if it's down or turns the name away
+async function ask(game: string, contract: string, lookupUrl: string): Promise<Response> {
+  if (lookupUrl) {
+    try {
+      const q = `game=${encodeURIComponent(game)}&contract=${encodeURIComponent(contract)}`
+      const res = await fetch(`${lookupUrl}/box?${q}`, { signal: AbortSignal.timeout(8000) })
+      if (res.ok || res.status === 429) return res
+    } catch (e) {
+      console.warn('[crowd] edge lookup failed:', (e as Error).message)
+    }
+  }
+  return rpc('box_lookup', { game, contract })
+}
+
 export function lookup(game: string, contract: string): Promise<Record<string, string>> {
   const key = `${game}|${contract}`
   const c = load()
   const merged = (): Record<string, string> => ({ ...c.asked[key]?.answers, ...c.own[key] })
   const hit = c.asked[key]
-  if ((hit && Date.now() - hit.at < FRESH_MS) || !crowdBoxesAllowed()) return Promise.resolve(merged())
+  const cfg = crowdConfig()
+  if ((hit && Date.now() - hit.at < FRESH_MS) || !cfg.on) return Promise.resolve(merged())
   let p = inflight.get(key)
   if (!p) {
     p = (async () => {
       try {
-        const res = await rpc('box_lookup', { game, contract })
+        const res = await ask(game, contract, cfg.lookupUrl)
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const answers = (await res.json()) as unknown
         if (answers && typeof answers === 'object' && !Array.isArray(answers)) {
@@ -91,7 +106,7 @@ export function vote(settings: AppSettings, appVersion: string, v: CrowdVote): v
   const own = (c.own[key] ??= {})
   for (const l of v.lines) own[`${l.commodity}|${l.scu}`] = l.boxes
   save(c)
-  if (!settings.telemetryClientId || !crowdBoxesAllowed()) return
+  if (!settings.telemetryClientId || !crowdConfig().on) return
   rpc('box_vote', {
     client: settings.telemetryClientId,
     app: appVersion,
