@@ -21,7 +21,8 @@ export default {
     if (hit !== null) return answers(hit)
 
     const { success } = await env.LIMITER.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })
-    if (!success) return reply(429, 'Slow down')
+    // marked so the app can tell it from Cloudflare's own quota 429
+    if (!success) return new Response('Slow down', { status: 429, headers: { 'Content-Type': 'text/plain', 'X-Box-Limit': '1' } })
 
     const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/box_lookup`, {
       method: 'POST',

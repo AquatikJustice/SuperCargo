@@ -58,7 +58,8 @@ async function ask(game: string, contract: string, lookupUrl: string): Promise<R
     try {
       const q = `game=${encodeURIComponent(game)}&contract=${encodeURIComponent(contract)}`
       const res = await fetch(`${lookupUrl}/box?${q}`, { signal: AbortSignal.timeout(8000) })
-      if (res.ok || res.status === 429) return res
+      // an unmarked 429 is the account's daily quota, not this caller
+      if (res.ok || (res.status === 429 && res.headers.has('x-box-limit'))) return res
     } catch (e) {
       console.warn('[crowd] edge lookup failed:', (e as Error).message)
     }
