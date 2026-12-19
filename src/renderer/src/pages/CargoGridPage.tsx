@@ -41,9 +41,9 @@ const locationFont = jetbrainsFont
 
 const LOADING_PANEL_W = 360
 
-// off-grid pane, in cells not SCU; packer never sees it
+// packer never sees the pane
 const OFF_GRID_ID = 'off-grid'
-const OFF_GAP = 8 // leaves room for the STARBOARD label too
+const OFF_GAP = 8 // room for the STARBOARD label
 
 const STBD_OF: Record<BayDir, BayDir> = { 'z-': 'x+', 'z+': 'x-', 'x+': 'z+', 'x-': 'z-', 'y+': 'x+', 'y-': 'x+' }
 const OPP: Record<BayDir, BayDir> = { 'x+': 'x-', 'x-': 'x+', 'y+': 'y-', 'y-': 'y+', 'z+': 'z-', 'z-': 'z+' }
@@ -119,7 +119,7 @@ function center(p: number, size: number, origin: number): number {
   return p + size / 2 - origin
 }
 
-// authored bay spin (e.g. Hull B's diamond), deg -> rad
+// rot is authored in degrees
 function bayRot(grid: CargoGrid): [number, number, number] | undefined {
   const r = grid.rot
   return r ? [(r[0] * Math.PI) / 180, (r[1] * Math.PI) / 180, (r[2] * Math.PI) / 180] : undefined
@@ -132,7 +132,7 @@ interface View {
   raycaster: THREE.Raycaster
 }
 
-// hands the live camera/scene out to the dom-level marquee overlay
+// marquee overlay lives outside the canvas
 function ViewCapture({ into }: { into: React.MutableRefObject<View | null> }): null {
   const { camera, scene, size, raycaster } = useThree()
   into.current = { camera, scene, size, raycaster }
@@ -152,7 +152,7 @@ interface Cell {
   h: number
 }
 
-// per-bay frame so tilted/roof floors act like plain y-down; ungrounded boxes settle
+// per-bay frame, tilted floors read flat
 function groundedSet(cells: Cell[], gridById: Map<string, CargoGrid>, pre?: ReadonlySet<string>): Set<string> {
   const pos = (c: Cell, a: Ax): number => (a === 0 ? c.x : a === 1 ? c.y : c.z)
   const ext = (c: Cell, a: Ax): number => (a === 0 ? c.w : a === 1 ? c.h : c.l)
@@ -214,7 +214,7 @@ function Box({
   label?: string
   draggable?: boolean
   selected?: boolean
-  /** marquee tags the mesh with this so a screen-rect can find it */
+  /** marquee finds meshes by this */
   selKey?: string
   offGrid?: boolean
   blocked?: boolean
@@ -226,7 +226,7 @@ function Box({
   const wx = (grid.x || 0) + pl.x
   const wy = (grid.y || 0) + pl.y
   const wz = (grid.z || 0) + pl.z
-  // relative to bay center so a rotated bay carries cargo with it
+  // bay-relative so rotation carries cargo
   const bcx = center(grid.x || 0, grid.w, origin[0])
   const bcy = center(grid.y || 0, grid.h, origin[1])
   const bcz = center(grid.z || 0, grid.l, origin[2])
@@ -242,7 +242,7 @@ function Box({
   const H = pl.h - GAP
   const L = pl.l - GAP
   const bevel = Math.min(0.09, Math.min(W, H, L) / 2 - 0.02)
-  // band sits opposite the floor face, whatever axis that is
+  // band goes opposite the floor
   const floorFace = grid.floor ?? 'y-'
   const upAx = axOf(floorFace[0])
   const grow = floorFace[1] === '-' ? 1 : -1
@@ -324,9 +324,8 @@ function Box({
           const sd = splitDestination(pl.box.dest)
           const loc = sd.code || sd.name
           if (!loc) return null
-          // labels on the four side faces, top toward the band
           const availH = exts[upAx] - STRIPE_MARGIN - STRIPE_T
-          // cancel the grow sign here so text slides into the band on plus-face floors
+          // grow sign lives in u, not here
           const lowU = -(STRIPE_MARGIN + STRIPE_T) / 2
           const eps = 0.015
           const u = new THREE.Vector3(upAx === 0 ? grow : 0, upAx === 1 ? grow : 0, upAx === 2 ? grow : 0)
@@ -472,7 +471,6 @@ function StorAllBox({
       >
         <meshStandardMaterial color={STOR_BODY} roughness={0.88} metalness={0.05} />
       </RoundedBox>
-      {/* cage rails, floor to lid */}
       {([-1, 1] as const).flatMap((sa) =>
         ([-1, 1] as const).map((sb) => {
           const args: [number, number, number] = [rail, rail, rail]
@@ -488,7 +486,6 @@ function StorAllBox({
           )
         })
       )}
-      {/* latch caps on the lid */}
       {([-1, 1] as const).map((s) => {
         const off = [0, 0, 0]
         off[upAx] = grow * (exts[upAx] / 2)
@@ -504,7 +501,6 @@ function StorAllBox({
           </mesh>
         )
       })}
-      {/* X mark and name on the four sides */}
       {others.flatMap((na) =>
         ([1, -1] as const).map((sign) => {
           const n = new THREE.Vector3(na === 0 ? sign : 0, na === 1 ? sign : 0, na === 2 ? sign : 0)
@@ -605,9 +601,8 @@ export default function CargoGridPage(): React.ReactElement {
     [activeShip, installed, gridFacesRev]
   )
   const frame = useMemo(() => shipFrame(activeShip), [activeShip, gridFacesRev])
-  // authored ships use real coords; the rest auto-center on the bbox
+  // authored ships use real coords
   const anchored = useMemo(() => shipAnchored(activeShip), [activeShip, gridFacesRev])
-  // stash pad size, null when the ship has it off
   const offPad = useMemo(() => offGridFor(activeShip), [activeShip, gridFacesRev])
 
   const liveSteps = useMemo(
@@ -615,7 +610,6 @@ export default function CargoGridPage(): React.ReactElement {
     [contracts, route, order]
   )
 
-  // numbered by drop-off, in route order
   const { num: dropNum, color: objColor } = useMemo(() => objectiveStops(route), [route])
 
   const applyDropSeq = <T extends { objectiveId?: string; stopIdx: number; color: string }>(boxes: T[]): T[] =>
@@ -630,14 +624,12 @@ export default function CargoGridPage(): React.ReactElement {
   const replan = useStore((s) => s.replan)
   const setCurrentLocation = useStore((s) => s.setCurrentLocation)
   const setObjectiveBoxes = useStore((s) => s.setObjectiveBoxes)
-  // freeze while walking
   const frozenSteps = useStore((s) => s.loadingSteps)
   const setFrozenSteps = useStore((s) => s.setLoadingSteps)
   const frozenBoxes = useStore((s) => s.loadingBoxes)
   const setFrozenBoxes = useStore((s) => s.setLoadingBoxes)
   useEffect(() => {
     if (loading) {
-      // step 0: empty ship at the depot, park crates then head out
       setFrozenSteps((prev) => prev ?? withStartStep(liveSteps, startLocation))
       setFrozenBoxes((prev) => prev ?? applyDropSeq(packBoxes(contracts, order, true) as PackBox[]))
     } else {
@@ -645,7 +637,7 @@ export default function CargoGridPage(): React.ReactElement {
       setFrozenBoxes(null)
     }
   }, [loading, liveSteps, startLocation])
-  // box edit leaves the frozen walk stale; rebuild boxes now, steps once the reroute lands (else it loops)
+  // box edit: steps wait for reroute, else loop
   useEffect(() => {
     if (!loading || !frozenSteps) return
     const sig = (m: Map<string, number[]>): Map<string, string> => {
@@ -677,13 +669,13 @@ export default function CargoGridPage(): React.ReactElement {
   const setObjectiveGrabbed = useStore((s) => s.setObjectiveGrabbed)
   const crewRole = useStore((s) => s.crew.role)
   const leaderPlan = useStore((s) => s.leaderPlan)
-  // a member draws the leader's plan, never their own
+  // members never plan their own
   const mirrored = crewRole === 'member' ? leaderPlan : null
   const loadSteps = useMemo(
     () => mirrored?.steps ?? walkSteps(frozenSteps, liveSteps, deferredObjectives, tickedObj, grabbedObjectives),
     [mirrored, frozenSteps, liveSteps, deferredObjectives, tickedObj, grabbedObjectives]
   )
-  // deferred pickups leave the walk, so undo lives off-step
+  // undo list; deferred leave the walk
   const deferredLabels = useMemo(() => {
     const base = frozenSteps ?? liveSteps
     return deferredObjectives
@@ -696,14 +688,12 @@ export default function CargoGridPage(): React.ReactElement {
       })
   }, [frozenSteps, liveSteps, deferredObjectives, tickedObj])
 
-  // soft turn-in amounts, reopenable
   const turnedIn = useMemo(() => {
     const r: Record<string, number> = {}
     for (const c of contracts)
       for (const o of c.objectives) if (o.turnedInScu !== undefined) r[o.id] = o.turnedInScu
     return r
   }, [contracts])
-  // portrait stacks, landscape splits
   const [portrait, setPortrait] = useState(() => window.innerHeight > window.innerWidth)
   useEffect(() => {
     const onResize = (): void => setPortrait(window.innerHeight > window.innerWidth)
@@ -763,12 +753,12 @@ export default function CargoGridPage(): React.ReactElement {
       fixtures,
       gap: spaceDeliveryPiles
     })
-    // commitDrag probes hypothetical pins against this exact env
+    // drag probes need this exact env
     packEnvRef.current = held?.env ?? null
     return held?.pack ?? null
   }, [mirrored, loadSteps, grids, contracts, order, dropNum, frozenBoxes, looseBoxes, loadedPins, fixtures, spaceDeliveryPiles, aboardObjectives])
 
-  // pickup key per aboard box, so a frozen pin matches a hand-placed one
+  // lets frozen pins match hand-placed ones
   const pickupKeyById = useMemo(() => {
     const m = new Map<string, string>()
     if (!loadingPack) return m
@@ -814,7 +804,6 @@ export default function CargoGridPage(): React.ReactElement {
       }
       return shape(placements, unplaced)
     }
-    // only what's aboard now
     if (loading && loadingPack) {
       const snaps = loadingPack.snaps
       if (loadIdx >= snaps.length) return shape([], [])
@@ -828,7 +817,6 @@ export default function CargoGridPage(): React.ReactElement {
     () => setAsideToUnload(grids.filter((g) => g.autoLoad !== false), result.placements),
     [grids, result]
   )
-  // off-grid boxes aboard now; drop as their stop delivers
   const looseNow = useMemo<PackBox[]>(() => {
     if (!(loading && loadingPack) || !loadingPack.snaps.length) return []
     const at = Math.min(Math.max(0, loadIdx), loadingPack.snaps.length - 1)
@@ -836,7 +824,7 @@ export default function CargoGridPage(): React.ReactElement {
   }, [loading, loadingPack, loadIdx])
   const offGrid = useMemo(() => looseSummary(looseNow), [looseNow])
 
-  // replan must never change what's visible at the same step; log what moved if it does
+  // replan shouldn't change this step's view
   const blinkRef = useRef<{ idx: number; ids: Set<string>; pins: number; loose: number; steps: number } | null>(null)
   useEffect(() => {
     if (!loading || !loadingPack || !loadingPack.snaps.length) {
@@ -860,7 +848,7 @@ export default function CargoGridPage(): React.ReactElement {
   const shownScu = useMemo(() => visiblePlacements.reduce((a, p) => a + p.box.size, 0), [visiblePlacements])
   const visibleCount = result.placements.length + result.unplaced.length
 
-  // bounds include the off-grid pane; shipHalf/shipCenter stay ship-only for the floor labels
+  // floor labels want ship-only extents
   const { origin, span, half, floorY, shipHalf, shipCenter, offGrid: offGridBay } = useMemo(() => {
     if (!grids.length) return { origin: [0, 0, 0] as [number, number, number], span: 10, half: [5, 5, 5] as [number, number, number], floorY: -5, shipHalf: [5, 5, 5] as [number, number, number], shipCenter: [0, 0, 0] as [number, number, number], offGrid: null }
     let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity
@@ -870,7 +858,6 @@ export default function CargoGridPage(): React.ReactElement {
       minZ = Math.min(minZ, g.z || 0); maxZ = Math.max(maxZ, (g.z || 0) + g.l)
     }
     const shipMinX = minX, shipMinY = minY, shipMinZ = minZ, shipMaxX = maxX, shipMaxY = maxY, shipMaxZ = maxZ
-    // pane sits past starboard edge, on deck, centered on hold length
     const off: CargoGrid | null = offPad && {
       id: OFF_GRID_ID, name: 'OFF GRID', source: 'override', autoLoad: false,
       x: maxX + OFF_GAP, y: minY, z: minZ + (maxZ - minZ - offPad.l) / 2,
@@ -881,7 +868,6 @@ export default function CargoGridPage(): React.ReactElement {
       maxY = Math.max(maxY, off.y + off.h)
       minZ = Math.min(minZ, off.z); maxZ = Math.max(maxZ, off.z + off.l)
     }
-    // anchored ships keep world 0 as center; the rest ride the bbox centroid
     const o: [number, number, number] = anchored
       ? [0, 0, 0]
       : [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2]
@@ -889,7 +875,6 @@ export default function CargoGridPage(): React.ReactElement {
       origin: o,
       span: Math.max(maxX - minX, maxY - minY, maxZ - minZ, 6),
       half: [(maxX - minX) / 2, (maxY - minY) / 2, (maxZ - minZ) / 2] as [number, number, number],
-      // deck level in view space: -half[1] centered, real min-y once anchored
       floorY: minY - o[1],
       shipHalf: [(shipMaxX - shipMinX) / 2, (shipMaxY - shipMinY) / 2, (shipMaxZ - shipMinZ) / 2] as [number, number, number],
       shipCenter: [(shipMinX + shipMaxX) / 2 - o[0], (shipMinY + shipMaxY) / 2 - o[1], (shipMinZ + shipMaxZ) / 2 - o[2]] as [number, number, number],
@@ -897,7 +882,7 @@ export default function CargoGridPage(): React.ReactElement {
     }
   }, [grids, offPad, anchored])
 
-  // parked boxes keep their spot, rest auto-shelve; a spot that no longer fits settles onto whatever's under it
+  // parked keep their spot, rest auto-shelve
   const loosePlacements = useMemo<Placement[]>(() => {
     if (!offGridBay || !looseNow.length) return []
     const pw = offGridBay.w, pl = offGridBay.l, ph = offGridBay.h
@@ -910,7 +895,7 @@ export default function CargoGridPage(): React.ReactElement {
       for (let dy = 0; dy < h; dy++) for (let dz = 0; dz < l; dz++) for (let dx = 0; dx < w; dx++) if (occ.has(`${x + dx},${y + dy},${z + dz}`)) return false
       return true
     }
-    // lowest free y so a stale spot lands on a neighbour, not floats
+    // stale spots settle down, never float
     const settle = (x: number, z: number, w: number, l: number, h: number): number => {
       for (let y = 0; y + h <= ph; y++) if (fits(x, y, z, w, l, h)) return y
       return -1
@@ -918,7 +903,7 @@ export default function CargoGridPage(): React.ReactElement {
     const boxes = [...looseNow].sort((a, c) => boxKey(a).localeCompare(boxKey(c)))
     const out: Placement[] = []
     const shelf: PackBox[] = []
-    // seat parked boxes first so auto-shelf works around them
+    // parked first, auto-shelf fills around them
     for (const b of boxes) {
       const dims = BOX_DIMS[b.size]
       if (!dims) continue
@@ -926,7 +911,6 @@ export default function CargoGridPage(): React.ReactElement {
       if (sp && sp.gridId === OFF_GRID_ID) {
         const w = sp.rotated ? dims.l : dims.w
         const l = sp.rotated ? dims.w : dims.l
-        // keep the stored spot if still clear, else settle down its column
         const inPane = sp.x >= 0 && sp.z >= 0 && sp.x + w <= pw && sp.z + l <= pl
         const y = inPane
           ? fits(sp.x, sp.y, sp.z, w, l, dims.h)
@@ -959,12 +943,12 @@ export default function CargoGridPage(): React.ReactElement {
 
   const done = loading && loadIdx >= loadSteps.length
   const currentLoad = loading && !done ? loadSteps[loadIdx] : undefined
-  // won't-fit (stash/come back) or dig-out (heads-up); drives red overlay + advance gate
+  // drives red overlay, NEXT gate
   const currentDecision = useMemo(() => {
     if (currentLoad?.kind !== 'load') return null
     return bucketDecision(setAside, result.unplaced, new Set(currentLoad.loadIds))
   }, [currentLoad, setAside, result])
-  // won't-fit has no load-anyway, dig-out does but it's still a call; hold NEXT until decided
+  // hold NEXT until the card's answered
   const [decidedIdx, setDecidedIdx] = useState<number | null>(null)
   const [editBoxes, setEditBoxes] = useState<{
     contractId: string
@@ -973,7 +957,6 @@ export default function CargoGridPage(): React.ReactElement {
     scu: number
     boxes: BoxAllocation[]
   } | null>(null)
-  // bumped by a box edit to trigger a re-pack
   const [repackNonce, setRepackNonce] = useState(0)
   const blockKind: 'overload' | 'digout' | null =
     currentDecision?.kind === 'overload'
@@ -981,12 +964,10 @@ export default function CargoGridPage(): React.ReactElement {
       : currentDecision?.kind === 'digout' && decidedIdx !== loadIdx
         ? 'digout'
         : null
-  // dig-out cargo lit red only while its warning shows; clears once restacked
   const blockedKeys = useMemo(() => {
     if (currentDecision?.kind !== 'digout') return new Set<string>()
     return new Set(setAside.blocked.map((b) => boxKey(b)))
   }, [currentDecision, setAside])
-  // green outline of the plan's target spot, frozen per step so dragging off it doesn't move it
   type Footprint = { gridId: string; x: number; y: number; z: number; w: number; l: number; h: number }
   const footprintRef = useRef<{ idx: number; boxes: Footprint[] } | null>(null)
   const planFootprint = useMemo<Footprint[]>(() => {
@@ -1010,10 +991,10 @@ export default function CargoGridPage(): React.ReactElement {
     const boxes: Footprint[] = [...byBay].map(([gridId, b]) => ({ gridId, x: b.x0, y: b.y0, z: b.z0, w: b.x1 - b.x0, l: b.z1 - b.z0, h: b.y1 - b.y0 }))
     footprintRef.current = { idx: loadIdx, boxes }
     return boxes
-    // capture once per step: dragging must not move the recommendation
+    // once per step, drag can't shift it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, loadIdx, currentLoad])
-  // offer to grab a later fetch-only visit now and skip the return; only at the node's first visit
+  // first visit only, skips the return
   const grabOffer = useMemo(() => {
     if (!loading || !frozenSteps || currentLoad?.kind !== 'load' || !loadingPack) return null
     const node = currentLoad.nodeKey
@@ -1036,7 +1017,7 @@ export default function CargoGridPage(): React.ReactElement {
       const boxes = visit.flatMap((v, vi) => loadingPack.stepBoxes[k + vi] ?? []).filter((bx) => bx.objectiveId && idSet.has(bx.objectiveId))
       const scu = boxes.reduce((sum, bx) => sum + bx.size, 0)
       if (!scu) return null
-      // unseated boxes ride off grid if there's room
+      // off-grid stash counts toward room
       const stash = offPad ? offPad.w * offPad.l * offPad.h : 0
       for (let i = loadIdx; i < k; i++) {
         const snap = loadingPack.snaps[i]
@@ -1048,10 +1029,10 @@ export default function CargoGridPage(): React.ReactElement {
     return null
   }, [loading, frozenSteps, currentLoad, loadingPack, loadIdx, loadSteps, tickedObj, deferredObjectives, grabbedObjectives, result, offPad])
 
-  // if it fits, a return-visit pickup just joins the stop; card only asks when the stack would get ugly
+  // ask only if stacking gets ugly
   const grabbedOnce = useRef('')
   const [grabAsk, setGrabAsk] = useState(false)
-  // boxes the grab can't seat on the grid; accepting sends exactly these off grid
+  // accepting sends exactly these off grid
   const [grabOverflow, setGrabOverflow] = useState<{ keys: string[]; count: number; scu: number } | null>(null)
   useEffect(() => {
     grabbedOnce.current = ''
@@ -1072,7 +1053,7 @@ export default function CargoGridPage(): React.ReactElement {
     setLoading(true)
   }
 
-  // include the pane so its ghost + placements resolve; it never joins the packer's grids
+  // so pane ghosts and placements resolve
   const gridById = useMemo(() => {
     const m = new Map(grids.map((g) => [g.id, g]))
     if (offGridBay) m.set(offGridBay.id, offGridBay)
@@ -1090,7 +1071,6 @@ export default function CargoGridPage(): React.ReactElement {
   const [hover, setHover] = useState<HoverInfo | null>(null)
   const wrap = useRef<HTMLDivElement>(null)
 
-  // orbit camera saved per ship
   const controlsRef = useRef<React.ElementRef<typeof OrbitControls>>(null)
   const initialView = useMemo(
     () => useStore.getState().settings.gridView?.[activeShip] ?? null,
@@ -1118,12 +1098,11 @@ export default function CargoGridPage(): React.ReactElement {
     setHover({ ...h, x: e.nativeEvent.clientX - (r?.left ?? 0), y: e.nativeEvent.clientY - (r?.top ?? 0) })
   }
 
-  // drag falls to the lowest support
   type GhostSpot = { key: string; x: number; y: number; z: number; w: number; l: number; h: number; rotated: boolean }
   type Ghost = { gridId: string; x: number; y: number; z: number; w: number; l: number; h: number; valid: boolean; members?: GhostSpot[] }
   type GroupMember = { key: string; box: PackBox; dx: number; dz: number; w: number; l: number; h: number; rotated: boolean }
   const [drag, setDrag] = useState<{ key: string; box: PackBox } | null>(null)
-  // dragging a selected box carries the whole set, offsets frozen at grab
+  // offsets frozen at grab
   const [group, setGroup] = useState<GroupMember[] | null>(null)
   const [sel, setSel] = useState<Set<string>>(() => new Set())
   const viewRef = useRef<View | null>(null)
@@ -1131,10 +1110,9 @@ export default function CargoGridPage(): React.ReactElement {
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const marqueeDown = useRef(false)
   const marqueeStart = useRef<{ x: number; y: number } | null>(null)
-  // press point, so a click that misses every box can clear the selection but a drag-to-orbit can't
+  // tells a click from a drag-orbit
   const downPt = useRef<{ x: number; y: number } | null>(null)
   const [ghost, setGhost] = useState<Ghost | null>(null)
-  // ship-coord cursor; held box follows
   const [dragPos, setDragPos] = useState<{ x: number; z: number } | null>(null)
   const [dragRot, setDragRot] = useState(false)
   const lastPt = useRef<{ x: number; z: number } | null>(null)
@@ -1159,7 +1137,7 @@ export default function CargoGridPage(): React.ReactElement {
     })
     const base = new Set<string>()
     for (const s of loadingPack.snaps) for (const u of s.unplaced) base.add(u.id)
-    // grid can't seat it all: offer anyway, with the honest off-grid count (per-bucket overload call)
+    // offer anyway, real off-grid count
     const over = new Map<string, PackBox>()
     for (const s of probe.snaps) for (const u of s.unplaced) if (!base.has(u.id)) over.set(u.id, u)
     if (over.size) {
@@ -1179,7 +1157,6 @@ export default function CargoGridPage(): React.ReactElement {
     [drag, group]
   )
 
-  // occupied cells, minus whatever's in hand
   const occCells = useMemo(() => {
     const m = new Map<string, Set<string>>()
     const mark = (gridId: string, x: number, y: number, z: number, w: number, h: number, l: number): void => {
@@ -1203,7 +1180,7 @@ export default function CargoGridPage(): React.ReactElement {
     return m
   }, [result, dragKeys, crates])
 
-  // crates rest on the floor or another crate, never cargo; cargo reads as full-height walls
+  // crates never stack on cargo
   const crateOcc = useMemo(() => {
     const m = new Map<string, Set<string>>()
     const setOf = (gridId: string): Set<string> => {
@@ -1240,7 +1217,6 @@ export default function CargoGridPage(): React.ReactElement {
     return m
   }, [result, dragKeys, crates, gridById])
 
-  // pane cells taken by other loose boxes, so a drop doesn't overlap
   const offOcc = useMemo(() => {
     const set = new Set<string>()
     for (const p of loosePlacements) {
@@ -1254,7 +1230,7 @@ export default function CargoGridPage(): React.ReactElement {
 
   const dragRay = useRef<THREE.Ray | null>(null)
 
-  // rests a box on the floor face or the stack growing off it, any axis
+  // works on any floor face
   const dropOn = (occ: Set<string>, g: CargoGrid, at: [number, number, number], ext: [number, number, number]): [number, number, number] | null => {
     const floor = g.floor ?? 'y-'
     const up = axOf(floor[0])
@@ -1289,7 +1265,7 @@ export default function CargoGridPage(): React.ReactElement {
     return null
   }
 
-  // ray to fractional bay-floor coords; unspin the ray first or a tilted pallet reads garbage cells
+  // unspin first, tilted cells read garbage
   const tiltedHit = (g: CargoGrid, ray: THREE.Ray): { at: [number, number, number]; t: number } | null => {
     const size = sizeOf(g)
     const min = new THREE.Vector3((g.x || 0) - origin[0], (g.y || 0) - origin[1], (g.z || 0) - origin[2])
@@ -1332,7 +1308,7 @@ export default function CargoGridPage(): React.ReactElement {
     return -1
   }
 
-  // slide the footprint around the hovered cell so a support's whole top face is a target; highest rest wins, ties go to nearest
+  // whole support top is a target
   const bestAnchor = (
     occ: Set<string>, g: CargoGrid, hx: number, hz: number, gw: number, gl: number, fw: number, fl: number, fh: number
   ): { x: number; z: number; y: number } => {
@@ -1363,7 +1339,7 @@ export default function CargoGridPage(): React.ReactElement {
     const fh = dims.h
     const isCrate = drag.key.startsWith('storall:')
     const cellsOf = (gid: string): Set<string> => (isCrate ? crateOcc.get(gid) : occCells.get(gid)) ?? new Set()
-    // spun/re-floored bays aim through the ray at their own floor plane; nearest hit wins
+    // spun/re-floored bays aim by ray
     if (dragRay.current) {
       let hitBest: { g: CargoGrid; at: [number, number, number]; t: number } | null = null
       for (const g of grids) {
@@ -1372,7 +1348,7 @@ export default function CargoGridPage(): React.ReactElement {
         if (hit && (!hitBest || hit.t < hitBest.t)) hitBest = { g, at: hit.at, t: hit.t }
       }
       if (hitBest && group) {
-        // group offsets map onto the bay's floor-plane axes; lower members count as floor for higher ones
+        // lower members floor the higher ones
         const g = hitBest.g
         const size = sizeOf(g)
         const floor = g.floor ?? 'y-'
@@ -1419,7 +1395,6 @@ export default function CargoGridPage(): React.ReactElement {
         const raw = [0, 0, 0] as [number, number, number]
         for (const a of others) raw[a] = Math.max(0, Math.min(size[a] - ext[a], Math.floor(hitBest.at[a])))
         const occ = cellsOf(g.id)
-        // slide the footprint around the aim so a stack's whole face is a target
         let spot: [number, number, number] | null = null
         let deep = -1
         let near = Infinity
@@ -1448,7 +1423,7 @@ export default function CargoGridPage(): React.ReactElement {
         return { gridId: g.id, x: spot[0], y: spot[1], z: spot[2], w: ext[0], h: ext[1], l: ext[2], valid: true }
       }
     }
-    // a crate comes off via the shelf, not the pane
+    // crates go back via the shelf
     if (offGridBay && !isCrate) {
       const gx = offGridBay.x
       const gz = offGridBay.z
@@ -1457,7 +1432,6 @@ export default function CargoGridPage(): React.ReactElement {
           const b = bestAnchor(offOcc, offGridBay, Math.floor(shipX - gx), Math.floor(shipZ - gz), offGridBay.w, offGridBay.l, fw, fl, fh)
           return { gridId: OFF_GRID_ID, x: b.x, y: b.y < 0 ? 0 : b.y, z: b.z, w: fw, l: fl, h: fh, valid: b.y >= 0 }
         }
-        // group onto the pad, same offsets, each box to its own support
         const lx = Math.max(0, Math.min(offGridBay.w - fw, Math.floor(shipX - gx)))
         const lz = Math.max(0, Math.min(offGridBay.l - fl, Math.floor(shipZ - gz)))
         const occ = new Set(offOcc)
@@ -1481,7 +1455,7 @@ export default function CargoGridPage(): React.ReactElement {
       }
     }
     for (const g of grids) {
-      // spun/re-floored bays only take drops through the ray path above
+      // spun bays only take ray drops
       if (g.autoLoad === false || g.rot || (g.floor ?? 'y-') !== 'y-') continue
       const gx = g.x || 0
       const gz = g.z || 0
@@ -1492,7 +1466,7 @@ export default function CargoGridPage(): React.ReactElement {
         const b = bestAnchor(cellsOf(g.id), g, Math.floor(shipX - gx), Math.floor(shipZ - gz), g.w, g.l, fw, fl, fh)
         return { gridId: g.id, x: b.x, y: b.y < 0 ? 0 : b.y, z: b.z, w: fw, l: fl, h: fh, valid: b.y >= 0 }
       }
-      // rigid group: same offsets, each box falls to its own support, bottom-up
+      // rigid offsets, settle bottom-up
       const occ = new Set(occCells.get(g.id))
       const members: GhostSpot[] = []
       let valid = true
@@ -1522,14 +1496,13 @@ export default function CargoGridPage(): React.ReactElement {
     setGhost(computeGhost(shipX, shipZ))
   }
 
-  // walk follows the manifest's route, never its own
+  // manifest route only, never its own
   const followRoute = (force = false): void => {
     const cur = loadSteps[loadIdx]
     if (!loading || !frozenSteps || !cur || !route) return
     const { steps: combined, started } = followRouteSteps(loadSteps, loadIdx, buildLoadingSteps(contracts, route, order), contracts)
     const shown = filterDeferredSteps(combined, new Set(deferredObjectives), (id) => tickedObj.has(id), new Set(grabbedObjectives))
     if (!force && stepsSig(shown) === stepsSig(loadSteps)) return
-    // depth order follows the new drop order
     const dn = new Map<string, number>()
     let n = 0
     for (const st of combined) {
@@ -1545,7 +1518,6 @@ export default function CargoGridPage(): React.ReactElement {
       )
       if (anchor >= 0 && anchor !== loadIdx) setLoadIdx(anchor)
     } else if (loadIdx > shown.length - 1) setLoadIdx(Math.max(0, shown.length - 1))
-    // re-seat existing boxes into the new drop order
     const nextBoxes = frozenBoxes
     if (nextBoxes)
       setFrozenBoxes(
@@ -1556,13 +1528,11 @@ export default function CargoGridPage(): React.ReactElement {
       )
   }
 
-  // manifest re-planned, walk follows
   useEffect(() => {
     followRoute()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, route])
 
-  // does the open step's own cargo have a box with no seat?
   const curUnfit = useMemo(() => {
     if (!loading || !loadingPack) return false
     const cur = loadSteps[loadIdx]
@@ -1570,12 +1540,12 @@ export default function CargoGridPage(): React.ReactElement {
     const snap = loadingPack.snaps[loadIdx]
     if (!snap?.unplaced.length) return false
     const mine = new Set((loadingPack.stepBoxes[loadIdx] ?? []).map((b) => b.id))
-    // no re-plan seats a box no bay takes
+    // replan can't seat what no bay takes
     const fits = seatsAlone(grids, fixtures)
     return snap.unplaced.some((u) => mine.has(u.id) && fits(u.size) && !looseBoxes.includes(boxKey(u)))
   }, [loading, loadingPack, loadIdx, loadSteps, looseBoxes, grids, fixtures])
 
-  // won't-fit step gets the router one shot to re-split/defer on arrival before the card asks; a second pass is how feedback storms start
+  // one shot, more starts feedback storms
   const negotiatedStep = useRef(-1)
   useEffect(() => {
     if (!loading || !loadingPack || drag) return
@@ -1585,20 +1555,20 @@ export default function CargoGridPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, loadingPack, curUnfit, drag, loadIdx])
 
-  // a box-size edit rebuilds boxes via the drift effect; here just let the step re-negotiate if it overflows
+  // box edit: let the step renegotiate
   useEffect(() => {
     if (!repackNonce || !loading) return
     negotiatedStep.current = -1
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repackNonce])
 
-  // pin every box still on its own feet so re-pack echoes the layout; boxes riding on what moved settle down instead
+  // pinned so re-pack keeps the layout
   const freezeVisible = (moved: Set<string>): Record<string, LoadedPin> => {
     if (!loading) return {}
     const cells: Cell[] = result.placements
       .filter((p) => !moved.has(boxKey(p.box)))
       .map((p) => ({ key: boxKey(p.box), gridId: p.gridId, x: p.x, y: p.y, z: p.z, w: p.w, l: p.l, h: p.h }))
-    // crates are permanent platforms: a box on one keeps its footing
+    // crates count as solid ground
     const platforms = new Set<string>()
     for (const c of crates) {
       const key = `crate:${c.id}`
@@ -1622,14 +1592,14 @@ export default function CargoGridPage(): React.ReactElement {
       if (d && ghost && ghost.valid) {
         const spots = ghost.members ?? [{ key: d.key, x: ghost.x, y: ghost.y, z: ghost.z, w: ghost.w, l: ghost.l, h: ghost.h, rotated: dragRot }]
         if (d.key.startsWith('storall:')) {
-          // crate lands where dropped; route re-plans around its space at the next checkpoint
+          // route re-plans around it next checkpoint
           const isNew = d.key.startsWith('storall:new')
           const id = isNew ? `storall:${Date.now().toString(36)}` : d.key
           const crate: StorAllCrate = { id, size: d.box.size, gridId: ghost.gridId, x: ghost.x, y: ghost.y, z: ghost.z, w: ghost.w, l: ghost.l, h: ghost.h }
           if (isNew) addStorAll(crate)
           else moveStorAll(d.key, crate)
         } else if (ghost.gridId === OFF_GRID_ID) {
-          // into the pane: goes loose, clear its old pin or it'd haunt the bay it left
+          // old pin would haunt the bay
           const at = currentLoad?.kind === 'load' ? pickupVisitKey(currentLoad.nodeKey, currentLoad.trip) : undefined
           const moved = new Set(spots.map((s) => s.key))
           for (const s of spots) {
@@ -1640,7 +1610,7 @@ export default function CargoGridPage(): React.ReactElement {
           const frozen = freezeVisible(moved)
           if (Object.keys(frozen).length) addLoadedPins(frozen)
         } else {
-          // placing pins the box, nothing else moves till you advance; keeps the pickup key it arrived on, or this step's if fresh
+          // nothing else moves till advance
           const here = currentLoad?.kind === 'load' ? pickupVisitKey(currentLoad.nodeKey, currentLoad.trip) : undefined
           const moved = new Set(spots.map((s) => s.key))
           const pins: Record<string, LoadedPin> = freezeVisible(moved)
@@ -1666,7 +1636,6 @@ export default function CargoGridPage(): React.ReactElement {
   }
 
   const startDrag = (key: string, pl: Placement, g: CargoGrid, e: ThreeEvent): void => {
-    // read-only for crew
     if (!canEdit) return
     const ne = e.nativeEvent
     if (ne.ctrlKey || ne.metaKey || ne.shiftKey) {
@@ -1679,7 +1648,7 @@ export default function CargoGridPage(): React.ReactElement {
     }
     setHover(null)
     if (sel.has(key)) {
-      // grab the whole selection, low boxes first so stacks re-seat bottom-up
+      // low boxes first so stacks re-seat
       const byKey = new Map(result.placements.map((p) => [boxKey(p.box), p]))
       const picked = [...sel]
         .map((k) => {
@@ -1730,7 +1699,7 @@ export default function CargoGridPage(): React.ReactElement {
     setGhost(null)
   }
 
-  // shift arms the marquee; orbit yields while it's held
+  // shift held: marquee, no orbit
   useEffect(() => {
     if (!loading) return
     const flip = (v: boolean) => (e: KeyboardEvent): void => {
@@ -1771,7 +1740,6 @@ export default function CargoGridPage(): React.ReactElement {
     setMarquee(null)
     if (!start) return
     const p = localPt(e)
-    // a still click toggles one box, a drag sweeps a region
     if (Math.hypot(p.x - start.x, p.y - start.y) < 4) toggleAt(p.x, p.y)
     else selectIn(start.x, start.y, p.x, p.y)
   }
@@ -1812,7 +1780,6 @@ export default function CargoGridPage(): React.ReactElement {
     })
   }
 
-  // pointer down on a template, crate rides the cursor and lands on release
   const spawnCrate = (size: number): void => {
     setHover(null)
     if (sel.size) setSel(new Set())
@@ -1826,7 +1793,7 @@ export default function CargoGridPage(): React.ReactElement {
   useEffect(() => {
     if (!drag) return
     const onKey = (e: KeyboardEvent): void => {
-      // can't rotate a group, the offsets don't spin
+      // group offsets don't rotate
       if ((e.key === 'r' || e.key === 'R') && !group) setDragRot((r) => !r)
       else if (e.key === 'Escape') {
         setDrag(null)
@@ -1853,12 +1820,12 @@ export default function CargoGridPage(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey)
   }, [sel])
 
-  // stale keys would grab boxes that already moved on
+  // stale keys grab boxes that moved on
   useEffect(() => {
     setSel((s) => (s.size ? new Set<string>() : s))
   }, [loading, loadIdx])
 
-  // first walk-step per pickup key/objective, so a rewind knows what's past the cursor
+  // rewind finds what's ahead here
   const stepPos = useMemo(() => {
     const byPickup = new Map<string, number>()
     const byObjective = new Map<string, number>()
@@ -1870,25 +1837,24 @@ export default function CargoGridPage(): React.ReactElement {
     return { byPickup, byObjective }
   }, [loadSteps])
 
-  // a pin must belong to a step at or behind the cursor; anything else is a squatter from a dead walk
+  // dead-walk pins only; ahead ones are the rewind's
   useEffect(() => {
     if (!loading || !frozenSteps) return
     for (const [key, p] of Object.entries(loadedPins)) {
-      // re-plan can renumber the trip, box is still aboard
+      // replan renumbers trips, box still aboard
       if (aboardObjectives.has(key.split('#')[0])) continue
-      // unknown key = squatter; ahead-of-cursor pins are the rewind's job, don't race the re-solve
-      // a re-opened pickup can come back renumbered, same boxes
+      // reopened pickups can come back renumbered
       if (!stepPos.byPickup.has(p.pickupKey) && !stepPos.byObjective.has(key.split('#')[0])) clearLoadedPin(key)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, frozenSteps, stepPos, loadedPins, aboardObjectives])
 
-  // every box gets pinned on show so the re-solver can't shuffle it; a delivery can still drop its floor, so the pin follows the settled snap down
+  // pin on show, re-solver can't shuffle
   useEffect(() => {
     if (!loading || !loadingPack || drag) return
     const snap = loadingPack.snaps[loadIdx]
     if (!snap) return
-    // a delivered box's pin outlives its drop step; left in place it's a phantom anchor a live box can land inside (box-in-box), so prune it
+    // stale delivered pins cause box-in-box
     const active = new Set<string>()
     for (const p of snap.placements) active.add(boxKey(p.box))
     for (const u of snap.unplaced) active.add(boxKey(u))
@@ -1901,7 +1867,6 @@ export default function CargoGridPage(): React.ReactElement {
       const key = boxKey(p.box)
       const lp = loadedPins[key]
       if (!lp) {
-        // fresh on the grid: pin it where the packer put it
         if (looseBoxes.includes(key)) continue
         const pk = pickupKeyById.get(p.box.id)
         if (pk) moved[key] = { gridId: p.gridId, x: p.x, y: p.y, z: p.z, w: p.w, l: p.l, h: p.h, rotated: p.rotated, pickupKey: pk }
@@ -1914,7 +1879,7 @@ export default function CargoGridPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, loadingPack, loadIdx, drag, loadedPins, looseBoxes, pickupKeyById])
 
-  // stepping back undoes pins/stashes/grabs/ticks ahead of the cursor; deferrals resolve in frozen space since their steps are pruned
+  // deferred steps pruned, check frozen
   const prevIdx = useRef(loadIdx)
   const prevLen = useRef(loadSteps.length)
   useEffect(() => {
@@ -1965,7 +1930,6 @@ export default function CargoGridPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadIdx, loading])
 
-  // re-snap on rotate
   useEffect(() => {
     if (drag && lastPt.current) setGhost(computeGhost(lastPt.current.x, lastPt.current.z))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2046,13 +2010,13 @@ export default function CargoGridPage(): React.ReactElement {
                 const at = currentLoad?.kind === 'load' ? pickupVisitKey(currentLoad.nodeKey, currentLoad.trip) : undefined
                 boxes.forEach((b) => {
                   const key = `${b.objectiveId}#${b.slot}`
-                  // a stale pin would keep holding the bay spot it left
+                  // stale pin holds the old spot
                   if (loadedPins[key]) clearLoadedPin(key)
                   setBoxLoose(key, true, at)
                 })
               }}
               onComeBack={(ids) => {
-                // deferred pickup's steps vanish; keep the cursor on the same physical step
+                // deferred steps vanish, keep cursor put
                 const gone = new Set(ids.filter((id) => !tickedObj.has(id)))
                 const shift = loadSteps.slice(0, loadIdx).filter((s) => s.lines.every((l) => gone.has(l.objectiveId))).length
                 ids.forEach((id) => setObjectiveDeferred(id, true))
@@ -2081,7 +2045,6 @@ export default function CargoGridPage(): React.ReactElement {
               grabbedHere={currentLoad?.kind === 'load' ? currentLoad.loadIds.filter((id) => grabbedObjectives.includes(id)) : []}
               onUngrab={(ids) => {
                 ids.forEach((id) => setObjectiveGrabbed(id, false))
-                // pull the grab's off-grid boxes back with it
                 for (const key of looseBoxes) if (ids.some((id) => key.startsWith(id + '#'))) setBoxLoose(key, false)
               }}
               deferred={deferredLabels}
@@ -2094,7 +2057,6 @@ export default function CargoGridPage(): React.ReactElement {
               turnedIn={turnedIn}
               onTurnIn={(entries) => {
                 turnInDestination(entries)
-                // advance once the whole drop is handled
                 const cur = loadSteps[loadIdx]
                 if (cur?.kind === 'drop') {
                   const done = new Set(entries.map((e) => e.objectiveId))
@@ -2107,7 +2069,6 @@ export default function CargoGridPage(): React.ReactElement {
                   setLoadIdx((i) => Math.min(i + 1, loadSteps.length - 1))
                   return
                 }
-                // ticks manifest pickups and locks each box where the plan put it
                 if (currentLoad?.kind === 'load') {
                   const key = pickupVisitKey(currentLoad.nodeKey, currentLoad.trip)
                   for (const oid of currentLoad.loadIds) {
@@ -2134,7 +2095,7 @@ export default function CargoGridPage(): React.ReactElement {
                   setLoadIdx((i) => Math.max(0, i - 1))
                   return
                 }
-                // re-opens the step you land on; the back-movement effect unwinds the rest
+                // back-step effect unwinds the rest
                 const prev = loadSteps[loadIdx - 1]
                 // re-plan from that stop, no revisit
                 if (prev && !prev.start) setCurrentLocation(prev.nodeKey)
@@ -2158,7 +2119,6 @@ export default function CargoGridPage(): React.ReactElement {
               }}
               onExit={exitLoading}
               onRestart={() => {
-                // wipe every pickup, turn-in, pin, stash and decision for a fresh walk
                 clearAllPickedUp()
                 unmarkTurnIn(contracts.flatMap((c) => c.objectives.map((o) => o.id)))
                 resetWalkDecisions()
@@ -2374,7 +2334,7 @@ export default function CargoGridPage(): React.ReactElement {
           onPointerMissed={(e) => {
             const d = downPt.current
             if (!d || e.shiftKey || e.ctrlKey || e.metaKey) return
-            // a still click on empty space clears; a drag to orbit moved too far
+            // still click clears, orbit drags don't
             if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) setSel((s) => (s.size ? new Set() : s))
           }}
         >
@@ -2405,7 +2365,7 @@ export default function CargoGridPage(): React.ReactElement {
             <GridShell key={g.id} grid={g} origin={origin} />
           ))}
           {grids.map((g) => {
-            // spun/re-floored bays get a solid floor plate so clicks don't pass through the wireframe
+            // solid plate, clicks don't pass through
             if (!g.rot && (g.floor ?? 'y-') === 'y-') return null
             const floor = g.floor ?? 'y-'
             const up = axOf(floor[0])
@@ -2509,7 +2469,7 @@ export default function CargoGridPage(): React.ReactElement {
             const g = gridById.get(pl.gridId)
             if (!g) return null
             const mode = boxMode(pl.box.objectiveId)
-            // this step's cargo and anything aboard is yours to rearrange; future-trip boxes stay
+            // future-trip boxes stay put
             const mkey = mode === 'current' || mode === 'loaded' ? boxKey(pl.box) : undefined
             // ghost stands in while dragging
             if (mkey && dragKeys?.has(mkey)) return null
@@ -2570,7 +2530,7 @@ export default function CargoGridPage(): React.ReactElement {
               const dims = BOX_DIMS[drag.box.size]
               if (!dims) return null
               const gg = ghost ? gridById.get(ghost.gridId) : undefined
-              // on a spun/re-floored bay the ground projection parallaxes off, so held box rides the ghost spot
+              // ground projection parallaxes on spun bays
               if (ghost && gg && !ghost.members && (gg.rot || (gg.floor ?? 'y-') !== 'y-')) {
                 const floor = gg.floor ?? 'y-'
                 const up = axOf(floor[0])
@@ -2851,7 +2811,6 @@ function LoadingPanel({
   const uncounted = step.kind === 'load' && step.lines.some((l) => l.multiPickup && !l.counted)
   const blockAdvance = blockKind != null || uncounted
   const destLabel = destLabelOf(step.boundFor)
-  // contiguous steps at this location
   let visitStart = idx
   while (visitStart > 0 && steps[visitStart - 1]?.nodeKey === step.nodeKey && steps[visitStart - 1]?.trip === step.trip)
     visitStart--
@@ -2859,7 +2818,7 @@ function LoadingPanel({
   while (steps[visitEnd + 1]?.nodeKey === step.nodeKey && steps[visitEnd + 1]?.trip === step.trip) visitEnd++
   const here = steps.slice(visitStart, visitEnd + 1)
 
-  // key on node+trip: a trip can revisit a place
+  // node+trip, trips can revisit places
   let stopTotal = 0
   let stopNum = 0
   let prevVisit: string | null = null
@@ -3218,7 +3177,6 @@ function DropLineRow({
   )
 }
 
-// earlier trip, turn in later
 function SplitDropRow({ line }: { line: LoadingStep['lines'][number] }): React.ReactElement {
   const rest = Math.max(0, line.totalScu - line.scu)
   return (
@@ -3235,7 +3193,6 @@ function SplitDropRow({ line }: { line: LoadingStep['lines'][number] }): React.R
   )
 }
 
-// amber cube = cargo off-grid; the manifest badge uses a red glyph instead
 function OffGridGlyph({ size = 14 }: { size?: number }): React.ReactElement {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={C.amber} strokeWidth="1.7" style={{ flex: 'none' }}>
@@ -3245,7 +3202,7 @@ function OffGridGlyph({ size = 14 }: { size?: number }): React.ReactElement {
   )
 }
 
-// at a drop, the off-grid boxes bound for this stop so nothing gets left behind
+// so off-grid cargo isn't left behind
 function GrabOffGrid({ loose, dropIds }: { loose: PackBox[]; dropIds: string[] }): React.ReactElement | null {
   const ids = new Set(dropIds)
   const mine = loose.filter((b) => b.objectiveId && ids.has(b.objectiveId))
@@ -3278,7 +3235,7 @@ function GrabOffGrid({ loose, dropIds }: { loose: PackBox[]; dropIds: string[] }
   )
 }
 
-// pickup decision card: dig-out (buries earlier cargo) or won't-fit; renders nothing otherwise
+// dig-out = buries earlier cargo
 function PickupDecision({
   decision,
   destLabel,
@@ -3317,7 +3274,7 @@ function PickupDecision({
         { id: 'come', title: 'Come back for it', desc: 'Grab it on a later pass.', run: () => onComeBack(loadIds) }
       ]
     : [
-        // no stash without off-grid: the boxes would just vanish
+        // no off-grid pad, boxes would vanish
         ...(canStash
           ? [{ id: 'stash', title: 'Stash the overflow off-grid', desc: `${offBreakdown} rides off grid, the rest loads normally.`, run: () => onStashOffGrid(decision.overloadBoxes) }]
           : []),

@@ -1,4 +1,4 @@
-// lazy load so a broken install degrades instead of crashing boot
+// lazy load, broken install shouldn't crash boot
 
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -6,7 +6,7 @@ import { app } from 'electron'
 import type { OcrWord } from '@shared/types'
 import type { OcrEngine, OcrRecognition } from './engine'
 
-// keep types local so the dep stays optional
+// local types, dep stays optional
 type TessWord = { text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }
 type TessBlock = { paragraphs: { lines: { words: TessWord[] }[] }[] }
 type TessData = { text: string; confidence: number; blocks?: TessBlock[] | null }
@@ -45,7 +45,7 @@ export class TesseractEngine implements OcrEngine {
     ].find((p) => fs.existsSync(p))
   }
 
-  // Electron makes tesseract.js fetch langPath; the cache reads off disk
+  // under electron langPath gets fetched, cache doesn't
   private seedCache(): void {
     fs.mkdirSync(this.tessdataDir(), { recursive: true })
     const bundled = this.bundledData()
@@ -80,14 +80,14 @@ export class TesseractEngine implements OcrEngine {
         const tesseract = (await import('tesseract.js')) as unknown as TessModule
         const createWorker = tesseract.createWorker ?? tesseract.default?.createWorker
         if (!createWorker) throw new Error('tesseract.js missing createWorker')
-        // createWorker never settles on a bad language load
+        // never settles on a bad lang load
         let fail: (e: unknown) => void = () => {}
         const failed = new Promise<never>((_, reject) => (fail = reject))
         const worker: TessWorker = await Promise.race([
           createWorker('eng', 1, {
             cachePath: this.tessdataDir(),
             gzip: true,
-            // else it rethrows outside our try
+            // else it rethrows outside the try
             errorHandler: (e: unknown) => {
               console.error('[ocr] tesseract worker error:', e)
               fail(e)
@@ -95,7 +95,7 @@ export class TesseractEngine implements OcrEngine {
           }),
           failed
         ])
-        // psm 3 stops column text bleeding (the everus bug)
+        // psm 3 stops column bleed (everus bug)
         await worker.setParameters({ preserve_interword_spaces: '1', tessedit_pageseg_mode: '3' })
         this.worker = worker
         return worker

@@ -1,5 +1,3 @@
-// auto-detect SC installs, windows only
-
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { execSync } from 'node:child_process'
@@ -74,7 +72,7 @@ function findScRoots(driveRoot: string): string[] {
       const full = path.join(current, entry.name)
       if (SC_ROOT_NAMES.has(nameLower) && looksLikeScRoot(full)) {
         roots.push(full)
-        continue // don't descend into install
+        continue
       }
       if (depth + 1 < SCAN_MAX_DEPTH) queue.push([full, depth + 1])
     }
@@ -97,7 +95,6 @@ function fixedDrives(): string[] {
   } catch {
     /* fall through to brute-force */
   }
-  // fallback: probe a..z
   const drives: string[] = []
   for (let c = 'A'.charCodeAt(0); c <= 'Z'.charCodeAt(0); c++) {
     const root = String.fromCharCode(c) + ':\\'
@@ -110,7 +107,6 @@ function fixedDrives(): string[] {
   return drives
 }
 
-/** channel -> Game.log path */
 export function detectInstalls(): DetectedInstalls {
   if (process.platform !== 'win32') return {}
   const found: DetectedInstalls = {}
@@ -127,7 +123,7 @@ export function detectInstalls(): DetectedInstalls {
         const channelDir = path.join(scRoot, child.name)
         if (!isChannelDir(channelDir)) continue
         const channel = child.name.toUpperCase()
-        if (found[channel]) continue // first hit wins
+        if (found[channel]) continue
         found[channel] = path.join(channelDir, 'Game.log')
       }
     }
@@ -135,7 +131,6 @@ export function detectInstalls(): DetectedInstalls {
   return found
 }
 
-/** known channels first, rest alphabetical */
 export function orderChannels(channels: string[]): string[] {
   const known = CHANNEL_ORDER.filter((c) => channels.includes(c))
   const rest = channels.filter((c) => !CHANNEL_ORDER.includes(c)).sort()

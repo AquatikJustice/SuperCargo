@@ -1,4 +1,3 @@
-# account comes from CLOUDFLARE_ACCOUNT_ID at deploy time, never committed
 name = "supercargo-box-lookup"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
@@ -6,14 +5,14 @@ workers_dev = true
 
 [vars]
 SUPABASE_URL = "https://rjljbmbuegqerhxyaypq.supabase.co"
-# the publishable key, already in every app build
+# already public in every build
 SUPABASE_KEY = "sb_publishable_wb_4KDrnvRc39ZaUfsUFxw_3Cvy1cxC"
 
-# no id here: wrangler creates the namespace on first deploy
+# wrangler provisions it
 [[kv_namespaces]]
 binding = "ANSWERS"
 
-# only cache misses count, per caller per Cloudflare location
+# cache misses only, per caller
 [[ratelimits]]
 name = "LIMITER"
 namespace_id = "1001"

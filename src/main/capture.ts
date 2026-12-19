@@ -1,5 +1,3 @@
-// screen capture for OCR
-
 import * as path from 'node:path'
 import { app, desktopCapturer, screen, nativeImage } from 'electron'
 import type { NativeImage } from 'electron'
@@ -13,7 +11,7 @@ interface Wgc {
 
 let wgc: Wgc | null | undefined
 
-// electron's window capture leaks a gpu device per call on windows 11
+// desktopCapturer leaks gpu devices
 function loadWgc(): Wgc | null {
   if (wgc !== undefined) return wgc
   wgc = null
@@ -31,7 +29,7 @@ function loadWgc(): Wgc | null {
   return wgc
 }
 
-// numeric display id gets reassigned across a reboot, key on position+resolution instead
+// display ids change across reboots
 function displayKey(d: Electron.Display): string {
   const b = d.bounds
   return `${b.x}_${b.y}_${b.width}x${b.height}`
@@ -50,7 +48,7 @@ export function listDisplays(): DisplayInfo[] {
 
 function resolveDisplay(displayId: string): Electron.Display {
   if (displayId) {
-    // falls back to old numeric ids saved before this change
+    // old saves used numeric ids
     const found = screen
       .getAllDisplays()
       .find((d) => displayKey(d) === displayId || String(d.id) === displayId)
@@ -61,7 +59,7 @@ function resolveDisplay(displayId: string): Electron.Display {
 
 const GAME_WINDOW = /star\s*citizen/i
 
-// exclusive fullscreen returns a black frame, treat that as a miss
+// exclusive fullscreen captures black
 function isMostlyBlack(img: NativeImage): boolean {
   const { width, height } = img.getSize()
   if (width < 4 || height < 4) return true
@@ -76,7 +74,7 @@ function isMostlyBlack(img: NativeImage): boolean {
   return checked > 0 && lit / checked < 0.01
 }
 
-// grab the game window's own surface so anything on top of it isn't in the shot
+// keeps overlays out of the shot
 export async function captureGameWindow(): Promise<NativeImage | null> {
   const displays = screen.getAllDisplays()
   const width = Math.max(...displays.map((d) => d.size.width * (d.scaleFactor || 1)))
@@ -91,7 +89,7 @@ export async function captureGameWindow(): Promise<NativeImage | null> {
   })
   const matches = sources.filter((s) => GAME_WINDOW.test(s.name) && !s.thumbnail.isEmpty())
   if (!matches.length) return null
-  // biggest match is the game, not a tooltip or child window
+  // skip tooltips and child windows
   const img = matches.reduce((a, b) => {
     const sa = a.thumbnail.getSize()
     const sb = b.thumbnail.getSize()
@@ -112,7 +110,7 @@ async function captureNative(native: Wgc, boxWidth: number, boxHeight: number): 
     return null
   }
   const img = nativeImage.createFromBitmap(shot.data, { width: shot.width, height: shot.height })
-  // same fit as electron's thumbnails, keeps saved crops valid
+  // saved crops assume electron's thumbnail fit
   const k = Math.min(boxWidth / shot.width, boxHeight / shot.height)
   const fitted =
     k === 1 ? img : img.resize({ width: Math.round(shot.width * k), height: Math.round(shot.height * k), quality: 'best' })
@@ -137,7 +135,6 @@ export async function captureDisplay(displayId: string): Promise<NativeImage | n
   return img.isEmpty() ? null : img
 }
 
-// crop to fractional rect
 export function cropImage(img: NativeImage, crop: CropRect): NativeImage {
   const size = img.getSize()
   const rect = {
@@ -146,14 +143,12 @@ export function cropImage(img: NativeImage, crop: CropRect): NativeImage {
     width: Math.min(size.width, Math.round(crop.w * size.width)),
     height: Math.min(size.height, Math.round(crop.h * size.height))
   }
-  // too small: use whole frame
   if (rect.width < 4 || rect.height < 4) return img
   if (rect.x + rect.width > size.width) rect.width = size.width - rect.x
   if (rect.y + rect.height > size.height) rect.height = size.height - rect.y
   return img.crop(rect)
 }
 
-// light preview for calibration
 export function toPreviewDataUrl(img: NativeImage, maxWidth = 1280): string {
   const size = img.getSize()
   const scaled =
@@ -167,7 +162,6 @@ export function toPng(img: NativeImage): Buffer {
   return img.toPNG()
 }
 
-// upscale 2x for OCR
 export function toUpscaledPng(img: NativeImage, factor = 2): Buffer {
   const { width, height } = img.getSize()
   if (factor <= 1 || width < 4 || height < 4) return img.toPNG()
@@ -176,7 +170,7 @@ export function toUpscaledPng(img: NativeImage, factor = 2): Buffer {
     .toPNG()
 }
 
-// grayscale for smaller samples
+// keeps samples small
 export function toGrayscalePng(img: NativeImage): Buffer {
   const { width, height } = img.getSize()
   const bmp = img.toBitmap() // BGRA

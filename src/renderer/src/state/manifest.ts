@@ -21,7 +21,7 @@ export interface StopItem {
   turnedInScu?: number
   /** loads elsewhere than contract pickup */
   pickups?: string[]
-  /** cargo collected, turn-in unlocked */
+  /** unlocks turn-in */
   pickedUp?: boolean
 }
 
@@ -39,11 +39,9 @@ export interface PickupItem {
   /** -1 = not a split haul */
   pickupIndex: number
   counted: boolean
-  /** pickup stop's node key */
   pickupKey?: string
   /** route node it loads from */
   node?: string
-  /** checked off as collected here */
   picked?: boolean
 }
 
@@ -60,17 +58,15 @@ export interface Stop {
   totSCU: number
   totBoxes: number
   totContracts: number
-  /** cargo picked up here */
   pickups?: PickupItem[]
-  /** pickup only, no delivery */
   pickupOnly?: boolean
   /** run start, always first */
   start?: boolean
-  /** node key, for reordering */
+  /** for reordering */
   nodeKey?: string
-  /** route step indices folded into this card */
+  /** route steps folded into this card */
   steps?: number[]
-  /** already collected; kept on the board so restarts don't erase history */
+  /** kept so restarts keep history */
   done?: boolean
 }
 
@@ -89,7 +85,7 @@ export interface DerivedContractObjective {
   turnedInScu?: number
   /** loads elsewhere than contract pickup */
   pickups?: string[]
-  /** cargo collected, turn-in unlocked */
+  /** unlocks turn-in */
   pickedUp: boolean
 }
 
@@ -113,10 +109,10 @@ export interface DerivedContract {
   dataSource: DataSource
   sharedWithMe: boolean
   sharedWith: string[]
-  /** the sharer left; still shared-with-me but the reward no longer splits */
+  /** reward stops splitting */
   sharerLeft: boolean
   generator?: string
-  /** hand-set display name; wins over the generator-derived party */
+  /** hand-set, beats generator name */
   contractor?: string
   /** >1 = loads from several places */
   pickupLocations: string[]
@@ -125,7 +121,7 @@ export interface DerivedContract {
 // hidden while capture modal open
 export const isHeld = (c: HaulingContract): boolean => !!c.pendingOcr
 
-// key by node + trip, else a terminal visited twice toggles both buttons at once (#24)
+// repeat visits shared one toggle (#24)
 export const pickupVisitKey = (nodeKey: string, trip?: number): string => `${nodeKey}#${trip ?? 0}`
 
 export const activeContracts = (contracts: HaulingContract[]): HaulingContract[] =>
@@ -201,7 +197,6 @@ export function deriveStopsWithPickups(
     for (const o of c.objectives) {
       if (o.delivered) continue
       const locs = o.pickups && o.pickups.length ? o.pickups : c.pickup ? [c.pickup] : []
-      // dedupe repeated terminals
       const byKey = new Map<string, string>()
       for (const pu of locs) {
         const k = normLoc(pu)
@@ -252,7 +247,6 @@ export function deriveStopsWithPickups(
     }
   }
 
-  // own card per pickup visit
   const pos = new Map<string, number>()
   stops.forEach((s, i) => pos.set(normLoc(s.destination), i))
   const extras: Array<{ at: number; stop: Stop }> = []
@@ -288,7 +282,7 @@ export function deriveStopsWithPickups(
   return out
 }
 
-// drop-offs numbered in route order so grid, loading panel and compact overlay key off the same map
+// grid, panel and overlay share these numbers
 export function objectiveStops(route: RoutePlan | null): {
   num: Map<string, number>
   color: Map<string, string>
@@ -310,7 +304,6 @@ export function objectiveStops(route: RoutePlan | null): {
   return { num, color }
 }
 
-// one card per route visit
 export function deriveRouteStops(
   contracts: HaulingContract[],
   route: RoutePlan,
@@ -319,7 +312,6 @@ export function deriveRouteStops(
   type Obj = HaulingContract['objectives'][number]
   const byObjective = new Map<string, { c: HaulingContract; o: Obj }>()
   for (const c of activeContracts(contracts)) for (const o of c.objectives) byObjective.set(o.id, { c, o })
-  // colour by destination slot
   const dests = destinationsInOrder(contracts, order)
   const colorOf = (dest: string): string => stopColor(Math.max(0, dests.indexOf(dest)))
 
@@ -377,7 +369,7 @@ export function deriveRouteStops(
     }
     if (!items.length && !pickups.length) continue
     const firstDrop = items[0] ? byObjective.get(items[0].objectiveId)?.o.destination : undefined
-    // the solver keeps the depot and a same-station delivery as separate nodes; one physical visit, one card
+    // solver splits depot and same-station drop
     const prev = out[out.length - 1]
     if (prev && normLoc(prev.destination) === normLoc(step.label)) {
       prev.items.push(...items)
@@ -391,7 +383,7 @@ export function deriveRouteStops(
       prev.totSCU += items.reduce((a, i) => a + i.scu, 0)
       prev.totBoxes += items.reduce((a, i) => a + i.boxCount, 0)
       prev.totContracts = new Set(prev.items.map((i) => i.contractId)).size
-      // keep the real node key so the merged card stays draggable
+      // so the merged card stays draggable
       if (prev.nodeKey === 'depot' && step.nodeKey !== 'depot') prev.nodeKey = step.nodeKey
       prev.steps?.push(si)
       continue
@@ -415,12 +407,12 @@ export function deriveRouteStops(
       totContracts: new Set(items.map((i) => i.contractId)).size,
       pickups,
       pickupOnly,
-      // only the true first stop is pinned; a return to the start is an ordinary draggable visit
+      // a return to start stays draggable
       start: out.length === 0 && step.nodeKey === 'depot'
     })
   }
 
-  // aboard cargo gets no pickup step from the solver; keep its stop visible as history
+  // solver skips aboard cargo pickups
   const routed = new Set<string>()
   for (const step of route.steps) for (const r of step.loadRefs) routed.add(r.objectiveId)
   const doneStops = new Map<string, Stop>()
@@ -529,11 +521,10 @@ export function deriveContracts(contracts: HaulingContract[]): DerivedContract[]
 export interface OffGridTally {
   count: number
   scu: number
-  /** e.g. "5×8" */
   breakdown: string
 }
 
-// which of an objective's boxes got parked off-grid; loose keys are objectiveId#slot
+// loose keys are objectiveId#slot
 export function looseForObjective(
   objectiveId: string,
   boxes: HaulingContract['objectives'][number]['boxes'],
@@ -543,7 +534,6 @@ export function looseForObjective(
   return { count: off.length, scu: off.reduce((a, b) => a + b, 0), breakdown: listBreakdown(off) }
 }
 
-// off-grid tally per objective, only for objectives that actually have some
 export function offGridByObjective(
   contracts: HaulingContract[],
   loose: readonly string[]
@@ -574,7 +564,7 @@ export function deriveTotals(stops: Stop[], contracts: HaulingContract[]): Manif
   }
 }
 
-/** heads sharing an evenly-split reward; 1 = not shared */
+/** head count, 1 = not shared */
 export function shareSplit(c: Pick<HaulingContract, 'sharedWith' | 'sharedWithMe' | 'sharerLeft'>): number {
   if (c.sharedWith && c.sharedWith.length) return 1 + c.sharedWith.length
   return c.sharedWithMe && !c.sharerLeft ? 2 : 1
@@ -654,7 +644,7 @@ export function packBoxes(
     for (const c of live) {
       for (const o of c.objectives) {
         if (o.destination !== stop.destination) continue
-        if (o.delivered && !includeDelivered) continue // already off the ship
+        if (o.delivered && !includeDelivered) continue
         let slot = 0
         for (const size of boxList(o.boxes)) {
           out.push({

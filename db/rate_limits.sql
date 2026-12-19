@@ -1,5 +1,3 @@
--- per-caller daily caps for anything the public key can write
-
 create schema if not exists private;
 grant usage on schema private to anon, authenticated;
 
@@ -15,7 +13,7 @@ alter table public.rate_hits enable row level security;
 revoke all on public.rate_hits from anon, authenticated;
 grant select, insert, update, delete on public.rate_hits to service_role;
 
--- cloudflare sets the ip, a client can't; private schema so the API can't call it
+-- cloudflare sets this header, clients can't
 create or replace function private.rate_ok(what text, cap integer)
 returns boolean
 language plpgsql volatile security definer
@@ -38,6 +36,6 @@ $$;
 revoke all on function private.rate_ok(text, integer) from public;
 grant execute on function private.rate_ok(text, integer) to anon, authenticated, service_role;
 
--- new objects get no API access until a migration grants it
+-- new objects need an explicit grant
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 alter default privileges in schema public revoke all on functions from anon, authenticated, public;

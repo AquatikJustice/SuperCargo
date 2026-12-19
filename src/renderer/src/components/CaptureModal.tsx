@@ -14,10 +14,8 @@ type OcrHintInfo = { raw: string; score: number; matched: boolean; guess: boolea
 
 interface ObjRow extends ManualObjectiveInput {
   key: number
-  /** set when ocr-filled */
   ocrCommodity?: OcrHintInfo
   ocrDestination?: OcrHintInfo
-  /** ocr read a pickup for this row */
   ocrPickup?: boolean
 }
 
@@ -26,12 +24,12 @@ const newRow = (): ObjRow => ({ key: rowKey++, commodity: '', scuAmount: 0, dest
 
 function seedField(m: MatchResult): { value: string; hint: OcrHintInfo } {
   const guess = !m.match && m.suggestions.length > 0
-  // unmatched text stays on the hint line, never in the field
+  // raw unmatched text never seeds the field
   const value = m.match ?? (guess ? m.suggestions[0] : '')
   return { value, hint: { raw: m.input, score: m.score, matched: !!m.match, guess } }
 }
 
-// broken slot names no stop; blank forces a pick
+// broken slot: blank forces a pick
 const pickupValue = (p: MatchResult): string | null =>
   p.match ?? (isBrokenSlotToken(p.input) ? '' : null)
 
@@ -160,27 +158,27 @@ export default function CaptureModal(): React.ReactElement | null {
     setTab('ocr')
     setContributed(false)
     const logged = target?.objectives ?? []
-    // panel reads only; the title is StarStrings-edited and never trusted for pickups
+    // title is StarStrings-edited, never trusted
     const fillPickup = (row: ObjRow, read?: string[]): ObjRow => {
       if (row.pickups?.length) return row
       if (read?.length) return { ...row, pickups: read, ocrPickup: true }
-      // nothing on screen named it; blank slot blocks add until picked
+      // nothing named it, must be picked
       return target?.pickup ? row : { ...row, pickups: [''] }
     }
     if (logged.length > 0) {
       setRows(
         logged.map((o) => {
           let row = rowFromContract(o)
-          // match by scu, the commodity read is often just a guess ("Rg Fuel")
+          // commodity reads are often garbage ("Rg Fuel")
           const sameScu = ocrResult.objectives.filter((x) => x.scuAmount === o.scuAmount)
           const named = o.commodity.trim().toLowerCase()
           const hit =
             sameScu.find((x) => (x.commodity.match ?? x.commodity.input).trim().toLowerCase() === named) ??
             (sameScu.length === 1 ? sameScu[0] : undefined)
-          // cross-system: log only names the system, pull the station off the ocr read
+          // cross-system logs only name the system
           if (hit && isSystemDestination(o.destination)) {
             const d = seedField(hit.destination)
-            // an unmatched read must not blank the logged destination
+            // don't blank the logged destination
             if (d.value) row = { ...row, destination: d.value, ocrDestination: d.hint }
           }
           const read = hit?.pickups?.map(pickupValue).filter((x): x is string => x !== null)
@@ -211,7 +209,7 @@ export default function CaptureModal(): React.ReactElement | null {
     return () => clearTimeout(t)
   }, [ocrResult, ocrStatus, ocrWait, open, target, runOcr])
 
-  // ocr-filled fields the user corrected, for the accuracy stat
+  // user-corrected ocr fields, for accuracy
   const touched = useRef(new Set<string>())
 
   if (!open) return null
@@ -253,7 +251,7 @@ export default function CaptureModal(): React.ReactElement | null {
     mutPickups(key, (ps) => ps.filter((_, j) => j !== i))
 
   const validRows = rows.filter((r) => r.commodity.trim() && r.destination.trim() && r.scuAmount > 0)
-  // rows the capture can't vouch for (scrolled-off objectives the user typed in by hand)
+  // hand-typed rows for scrolled-off objectives
   const outsideRead =
     ocrResult?.ok && collecting
       ? rowsOutsideRead(
@@ -261,7 +259,7 @@ export default function CaptureModal(): React.ReactElement | null {
           ocrResult.objectives
         )
       : 0
-  // half-filled rows block submit instead of silently dropping
+  // block submit, don't silently drop
   const incompleteRows = rows.filter(
     (r) =>
       (r.commodity.trim() || r.destination.trim() || r.scuAmount > 0) &&
@@ -269,7 +267,6 @@ export default function CaptureModal(): React.ReactElement | null {
   )
   const canSubmit = validRows.length > 0 && incompleteRows.length === 0
 
-  // every field ocr attempted counts; a touched one is a miss, nothing touched = 100%
   const reportOcrAccuracy = (): void => {
     let attempted = 0
     let edited = 0
@@ -279,7 +276,7 @@ export default function CaptureModal(): React.ReactElement | null {
       edited++
     }
     for (const r of rows) {
-      if (!r.ocrCommodity) continue // ocr-derived rows only
+      if (!r.ocrCommodity) continue
       attempted++
       if (touched.current.has(`commodity:${r.key}`)) miss('commodity')
       attempted++
@@ -313,7 +310,7 @@ export default function CaptureModal(): React.ReactElement | null {
       pickups: pickups?.map((p) => p.trim()).filter(Boolean)
     }))
 
-    // rows the capture never saw poison the label; keep the contract, skip the sample
+    // unseen rows poison the training label
     if (ocrResult?.ok && ocrResult.sampleId && collecting && outsideRead === 0) {
       const text = validRows
         .map((r) => `Deliver ${r.scuAmount} SCU of ${r.commodity} to ${r.destination}`)

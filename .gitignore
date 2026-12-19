@@ -37,5 +37,4 @@ scripts/train/auto/runs/
 *~lock~
 native/wgc/build/
 
-# wrangler dev state
 .wrangler/

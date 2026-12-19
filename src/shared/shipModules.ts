@@ -6,7 +6,7 @@ interface ModularDef {
   modules: ShipModule[]
 }
 
-// modular ships not in uex as separate module rows
+// uex lists no module rows for these
 export const CURATED_MODULAR: ModularDef[] = [
   {
     name: 'RSI Aurora Mk II',
@@ -25,7 +25,7 @@ const CARGO_MODULE_RE = /^(.*?)\s+Cargo Module(?:\s*[-:]\s*(.+))?$/i
 
 const sumScu = (mods: ShipModule[]): number => mods.reduce((n, m) => n + m.scu, 0)
 
-// idempotent: re-running on a processed roster is a no-op
+// idempotent, safe on a processed roster
 export function withModules(ships: Ship[]): Ship[] {
   const modulesByParent = new Map<string, ShipModule[]>()
   const kept: Ship[] = []
@@ -47,7 +47,7 @@ export function withModules(ships: Ship[]): Ship[] {
     }
   }
 
-  // parent scu already includes modules, so base = scu - sum
+  // uex parent scu already counts modules
   const annotated = kept.map((s) => {
     const mods = modulesByParent.get(s.name)
     if (!mods || mods.length === 0 || s.modules) return s
@@ -87,7 +87,7 @@ export function defaultInstalled(ship: Ship): string[] {
   return ship.modules?.map((m) => m.id) ?? []
 }
 
-// installed undefined = all modules fitted
+// undefined means every module fitted
 export function shipCapacity(ship: Ship | undefined, installed?: string[]): number {
   if (!ship) return 0
   if (!ship.modules || ship.modules.length === 0) return ship.scu

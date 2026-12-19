@@ -69,7 +69,7 @@ export function loadSettings(): AppSettings {
   return { ...readJson<AppSettings>(SETTINGS_FILE, DEFAULT_SETTINGS), ...forcedSettings() }
 }
 
-// old installs saved tesseract; betas exist to test capture
+// old installs saved tesseract
 export function forcedSettings(): Partial<AppSettings> {
   const beta = app.getVersion().includes('-')
   return { ocrEngine: 'cargocr', ...(beta ? { ocrAutoCapture: true, shareUsageStats: true, contributeTrainingData: true } : {}) }

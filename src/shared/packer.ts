@@ -1,4 +1,4 @@
-// x width, y up, z length, bay-local cells; a delivery is a wall, ordered exit-inward by drop
+// x width, y up, z length, bay-local
 
 import type { CargoGrid } from './cargoGrids'
 import { BOX_DIMS, type BoxDims } from './boxGeometry'
@@ -9,13 +9,13 @@ export interface PackBox {
   color: string
   dest: string
   commodity?: string
-  /** delivery order, 0 = nearest exit. */
+  /** 0 = nearest exit */
   stopIdx: number
   objectiveId?: string
-  /** keeps shared boxes adjacent in a wall. */
+  /** keeps shared boxes together */
   bucketId?: string
   slot?: number
-  /** confirmed aboard, an immovable anchor. */
+  /** aboard, never moved */
   loaded?: boolean
 }
 
@@ -41,7 +41,6 @@ export interface GridFill {
   used: number
 }
 
-/** a box needing a shuffle, and why. */
 export interface PeelDebt {
   boxId: string
   reason: 'pin-x' | 'pin-z' | 'path'
@@ -54,9 +53,9 @@ export interface PackResult {
   capacity: number
   placedScu: number
   fits: boolean
-  /** kept for callers, always false. */
+  /** always false, kept for callers */
   squeezed: boolean
-  /** all boxes extract without a shuffle. */
+  /** every box unloads without a shuffle */
   peelOk: boolean
   peelDebt: PeelDebt[]
 }
@@ -91,10 +90,10 @@ interface Bay {
   owner: Int16Array // stop per cell, -1 empty
   axis: 'x' | 'z'
   dir: -1 | 1
-  /** wall on high side of cross axis. */
+  /** wall at high cross-axis side */
   wallHigh: boolean
   used: number
-  /** depth window this bay's wall may use. */
+  /** depth window the wall may use */
   fmin: number
   fmax: number
 }
@@ -102,7 +101,7 @@ interface Bay {
 const cellIdx = (g: CargoGrid, x: number, y: number, z: number): number =>
   x + z * g.w + y * (g.w * g.l)
 
-// wall-side fills first, low when unmarked.
+// wall-side fills first, low when unmarked
 function wallIsHigh(grid: CargoGrid, axis: 'x' | 'z'): boolean {
   const f = grid.faces
   if (!f) return false
@@ -128,14 +127,14 @@ function makeBay(grid: CargoGrid): Bay {
 
 const loadable = (grids: CargoGrid[]): CargoGrid[] => grids.filter((g) => g.autoLoad !== false)
 
-// far wall, for dir=+1.
+// far wall, for dir=+1
 function maxAxisOf(grids: CargoGrid[]): number {
   let m = 0
   for (const g of grids) m = Math.max(m, (g.exit?.axis ?? 'z') === 'z' ? g.z + g.l : g.x + g.w)
   return m
 }
 
-// exit to nearest edge, lower earlier.
+// exit to nearest edge, lower earlier
 function depthOf(b: Bay, lx: number, lz: number, fw: number, fl: number, maxAxis: number): number {
   if (b.axis === 'z') {
     const near = b.grid.z + lz
@@ -145,7 +144,7 @@ function depthOf(b: Bay, lx: number, lz: number, fw: number, fl: number, maxAxis
   return b.dir === -1 ? near : maxAxis - (near + fw)
 }
 
-// near-wall edge, lower = tighter to wall.
+// near-wall edge, lower = tighter to wall
 function crossOf(b: Bay, lx: number, lz: number, fw: number, fl: number): number {
   const g = b.grid
   if (b.axis === 'z') return b.wallHigh ? g.x + g.w - (lx + fw) : g.x + lx
@@ -163,7 +162,6 @@ function free(b: Bay, x: number, y: number, z: number, fw: number, fl: number, f
   return true
 }
 
-// lowest rest y, ownerOk gates support.
 function restY(
   b: Bay,
   x: number,
@@ -217,7 +215,6 @@ interface Spot {
   cross: number
 }
 
-// rank: home > stack > shallow > thin > wall > low.
 function bestSpot(bays: Bay[], dims: BoxDims, size: number, stop: number, maxAxis: number, home: Bay | null): Spot | null {
   let best: (Spot & { cross: number; home: boolean; floor: number }) | null = null
   const ownerOk = (o: number): boolean => o === stop
@@ -225,7 +222,7 @@ function bestSpot(bays: Bay[], dims: BoxDims, size: number, stop: number, maxAxi
     if (!best) return true
     if (h !== best.home) return h
     if (floor !== best.floor) return floor < best.floor
-    // lowest layer first, smalls sit flat.
+    // so smalls sit flat
     if (y !== best.y) return y < best.y
     if (near !== best.near) return near < best.near
     if (far !== best.far) return far < best.far
@@ -245,7 +242,7 @@ function bestSpot(bays: Bay[], dims: BoxDims, size: number, stop: number, maxAxi
           const y = restY(b, x, z, fw, fl, dims.h, ownerOk)
           if (y < 0) continue
           const cross = crossOf(b, x, z, fw, fl)
-          // new floor claimed, 0 when stacking.
+          // floor area claimed
           const floor = y === 0 ? fw * fl : 0
           if (beats(isHome, floor, near, far, cross, y))
             best = { bay: b, x, y, z, fw, fl, fh: dims.h, rotated, near, far, cross, home: isHome, floor }
@@ -255,23 +252,20 @@ function bestSpot(bays: Bay[], dims: BoxDims, size: number, stop: number, maxAxi
   return best
 }
 
-// bay's shallowest cell, its dist from exit.
 function bayFront(b: Bay, maxAxis: number): number {
   const g = b.grid
   return Math.min(depthOf(b, 0, 0, 1, 1, maxAxis), depthOf(b, g.w - 1, g.l - 1, 1, 1, maxAxis))
 }
 
-// where this bay's open space starts.
 const openFront = (b: Bay, maxAxis: number): number => Math.max(b.fmin, bayFront(b, maxAxis))
 
 interface WallResult {
   placements: Placement[]
   unplaced: PackBox[]
-  /** depth band per bay, far feeds next wall. */
+  /** far edge seeds the next wall */
   bands: Map<string, { near: number; far: number }>
 }
 
-// lay a delivery's boxes as a wall.
 function placeWall(bays: Bay[], boxes: PackBox[], stop: number, maxAxis: number, order: (a: PackBox, b: PackBox) => number): WallResult {
   const placements: Placement[] = []
   const unplaced: PackBox[] = []
@@ -302,7 +296,6 @@ function placeWall(bays: Bay[], boxes: PackBox[], stop: number, maxAxis: number,
   return { placements, unplaced, bands }
 }
 
-// biggest first, ties keep buckets adjacent.
 const wallOrder = (a: PackBox, b: PackBox): number =>
   b.size - a.size || (a.bucketId ?? '').localeCompare(b.bucketId ?? '')
 
@@ -311,7 +304,6 @@ interface Pass {
   unplaced: PackBox[]
 }
 
-// static plan, all deliveries aboard at once.
 function planAll(grids: CargoGrid[], boxes: PackBox[], seed: Occupied[] = []): Pass {
   const bays = loadable(grids).map(makeBay)
   const maxAxis = maxAxisOf(grids)
@@ -372,13 +364,13 @@ export function packCargo(grids: CargoGrid[], boxes: PackBox[], opts: PackOpts =
   }
 }
 
-// pack around cargo aboard, never moving it.
+// aboard cargo never moves
 export function packInto(grids: CargoGrid[], occupied: Occupied[], boxes: PackBox[], _exitAware = false): Pass {
   void _exitAware
   return planAll(grids, boxes, occupied)
 }
 
-// flag boxes a later drop blocks.
+// flag boxes a later drop blocks
 export function provePeel(grids: CargoGrid[], placements: Placement[]): { peelOk: boolean; peelDebt: PeelDebt[] } {
   const debt: PeelDebt[] = []
   const byGrid = new Map<string, Placement[]>()

@@ -4,7 +4,7 @@ import { packInto, type LoadEvent, type Placement, type PackBox, type Occupied }
 export interface LoadSnap {
   placements: Placement[]
   unplaced: PackBox[]
-  /** aboard but off-grid by choice (overloaded), riding loose in the hold */
+  /** off-grid by choice, unlike unplaced */
   loose: PackBox[]
 }
 
@@ -21,7 +21,6 @@ export interface LooseSummary {
   scu: number
 }
 
-// tallies loose boxes by commodity/dest/size, for the loose summary + grab reminder
 export function looseSummary(boxes: PackBox[]): LooseSummary {
   const by = new Map<string, LooseGroup>()
   for (const b of boxes) {
@@ -36,15 +35,14 @@ export function looseSummary(boxes: PackBox[]): LooseSummary {
 }
 
 const DEFAULT_EXIT = { axis: 'z' as const, dir: -1 as const }
-export const BIG = 24 // this size or up counts as a heavy box
+export const BIG = 24
 
 export interface SetAside {
   count: number
   scu: number
   big: number
-  /** the movers: boxes you lift out of the way */
+  /** movers, lifted out of the way */
   boxes: PackBox[]
-  /** the cargo those movers sit in front of - what you're digging to reach */
   blocked: PackBox[]
 }
 
@@ -64,7 +62,7 @@ function waysOut(g: CargoGrid): Way[] {
 const span = (p: Placement, axis: Axis): [number, number] =>
   axis === 'x' ? [p.x, p.x + p.w] : axis === 'y' ? [p.y, p.y + p.h] : [p.z, p.z + p.l]
 
-// q sits between p and that way out, in p's lane
+// q blocks p's lane toward w
 function inPath(w: Way, p: Placement, q: Placement): boolean {
   for (const a of ['x', 'y', 'z'] as Axis[]) {
     if (a === w.axis) continue
@@ -75,7 +73,7 @@ function inPath(w: Way, p: Placement, q: Placement): boolean {
   return w.dir === -1 ? span(q, w.axis)[0] < span(p, w.axis)[0] : span(q, w.axis)[0] > span(p, w.axis)[0]
 }
 
-// movers you lift aside to unload, not the trapped boxes; the honest shuffle count
+// counts movers, not the trapped boxes
 export function setAsideToUnload(grids: CargoGrid[], placements: Placement[]): SetAside {
   const byGrid = new Map<string, Placement[]>()
   for (const p of placements) (byGrid.get(p.gridId) ?? byGrid.set(p.gridId, []).get(p.gridId)!).push(p)
@@ -86,7 +84,6 @@ export function setAsideToUnload(grids: CargoGrid[], placements: Placement[]): S
     if (!ps) continue
     const ways = waysOut(g)
     for (const p of ps) {
-      // dig out whichever way costs the fewest moves
       let dig: Placement[] | null = null
       for (const w of ways) {
         const path = ps.filter((q) => q !== p && q.box.stopIdx > p.box.stopIdx && inPath(w, p, q))
@@ -110,13 +107,11 @@ export function setAsideToUnload(grids: CargoGrid[], placements: Placement[]): S
 
 export interface BucketDecision {
   kind: 'none' | 'digout' | 'overload'
-  /** overload only: this bucket's boxes that won't fit the grid */
   overloadBoxes: PackBox[]
-  /** digout only: this bucket's own boxes you'll set aside to reach earlier cargo */
   digBoxes: PackBox[]
 }
 
-// overload vs digout vs none; digout cost is this bucket's own set-aside, not a whole-hold tally
+// per bucket, never a whole-hold tally
 export function bucketDecision(
   setAside: SetAside,
   unplaced: PackBox[],
@@ -132,13 +127,11 @@ const toOcc = (p: Placement, stopIdx: number): Occupied => ({
   gridId: p.gridId, x: p.x, y: p.y, z: p.z, w: p.w, l: p.l, h: p.h, stopIdx
 })
 
-// far edge from the bay exit; later cargo sits past this to peel out clean
 function farDepth(g: CargoGrid, p: Placement): number {
   const e = g.exit ?? DEFAULT_EXIT
   return e.axis === 'z' ? (e.dir === -1 ? p.z + p.l : g.l - p.z) : e.dir === -1 ? p.x + p.w : g.w - p.x
 }
 
-// seals this box's own lane so later cargo stacks behind it; other lanes stay open
 function laneShadow(g: CargoGrid, p: Placement): Occupied | null {
   const e = g.exit ?? DEFAULT_EXIT
   const D = Math.min(farDepth(g, p), e.axis === 'z' ? g.l : g.w)
@@ -153,11 +146,8 @@ function laneShadow(g: CargoGrid, p: Placement): Occupied | null {
     : { ...base, x: g.w - D, z: p.z, w: D, l: p.l }
 }
 
-// gives each box one slot for its whole aboard window; overlapping windows contend, dropped ones free space for later cargo
 export interface ScheduleOpts {
-  /** box ids the user chose to overload off-grid */
   loose?: ReadonlySet<string>
-  /** hand-placed boxes, by id; the packer fixes these and packs the rest around them */
   pins?: ReadonlyMap<string, Placement>
 }
 
@@ -168,7 +158,7 @@ export function packSchedule(grids: CargoGrid[], events: LoadEvent[], opts: Sche
   const boxOf = new Map<string, PackBox>()
   for (const ev of events) for (const b of ev.load) boxOf.set(b.id, b)
 
-  // aboard window [load, drop) per box, from the first time each id loads / drops
+  // aboard window is [load, drop)
   const loadAt = new Map<string, number>()
   const dropAt = new Map<string, number>()
   events.forEach((ev, i) => {
@@ -179,13 +169,13 @@ export function packSchedule(grids: CargoGrid[], events: LoadEvent[], opts: Sche
   const dropOf = (id: string): number => dropAt.get(id) ?? events.length
   const overlap = (a: string, b: string): boolean =>
     loadOf(a) < dropOf(b) && loadOf(b) < dropOf(a)
-  // a covers b only if loaded no later and dropped no earlier; same stop alone isn't enough
+  // same stop alone isn't enough
   const contains = (a: string, b: string): boolean => loadOf(a) <= loadOf(b) && dropOf(a) >= dropOf(b)
 
   const assigned = new Map<string, Placement>()
   if (pins) for (const [id, p] of pins) { const b = boxOf.get(id); if (b) assigned.set(id, { ...p, box: b }) }
 
-  // Superbucket units share stop+load step; packer lays each as one contiguous block
+  // each unit packs as one block
   const units = new Map<string, PackBox[]>()
   for (const b of boxOf.values()) {
     if (loose?.has(b.id) || pins?.has(b.id)) continue
@@ -196,12 +186,11 @@ export function packSchedule(grids: CargoGrid[], events: LoadEvent[], opts: Sche
     (a, b) => a[0].stopIdx - b[0].stopIdx || loadOf(a[0].id) - loadOf(b[0].id)
   )
 
-  // opens a new bay only when the current ones can't seat a unit; consolidates into fewest bays
   const seedFor = (bays: CargoGrid[], rep: string, stopIdx: number): Occupied[] => {
     const inBay = new Set(bays.map((g) => g.id))
     const concurrent = [...assigned.values()].filter((p) => inBay.has(p.gridId) && overlap(p.box.id, rep))
     const seed = concurrent.map((p) => toOcc(p, contains(p.box.id, rep) ? stopIdx : -1))
-    // shadow each earlier-delivery box's lane so this cargo peels out behind it
+    // keep earlier drops reachable
     for (const p of concurrent) {
       if (p.box.stopIdx >= stopIdx) continue
       const g = gridById.get(p.gridId)
@@ -219,7 +208,7 @@ export function packSchedule(grids: CargoGrid[], events: LoadEvent[], opts: Sche
   for (const unit of ordered) {
     const rep = unit[0].id
     const stopIdx = unit[0].stopIdx
-    // try each open bay alone first, then a fresh one; spills only if none fits whole
+    // fewest bays, spill across them last
     let placed: Placement[] | null = null
     for (const b of open) if ((placed = fits([b], rep, stopIdx, unit))) break
     if (!placed) {
@@ -246,7 +235,7 @@ export function packSchedule(grids: CargoGrid[], events: LoadEvent[], opts: Sche
     const unplaced: PackBox[] = []
     const looseNow: PackBox[] = []
     for (const box of boxOf.values()) {
-      if (loadOf(box.id) > i || dropOf(box.id) <= i) continue // not aboard now
+      if (loadOf(box.id) > i || dropOf(box.id) <= i) continue
       if (loose?.has(box.id)) looseNow.push(box)
       else {
         const p = assigned.get(box.id)

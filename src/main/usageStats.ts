@@ -1,11 +1,9 @@
-// anonymous launch snapshot: unique-user count + which features get used.
-// insert-only table, the publishable key can't read it back.
 import { screen } from 'electron'
 import type { AppSettings, HistoryEntry } from '@shared/types'
 import { SUPABASE_URL, SUPABASE_KEY } from './telemetry'
 
 const TABLE = 'usage_pings'
-const MIN_GAP_MS = 20 * 60 * 60 * 1000 // roughly once a day per user
+const MIN_GAP_MS = 20 * 60 * 60 * 1000 // roughly daily
 
 export function completedShips(entries: HistoryEntry[]): string[] {
   const ships = new Set<string>()
@@ -40,7 +38,7 @@ function snapshot(settings: AppSettings, appVersion: string, ships: string[]): R
   }
 }
 
-// returns the sent-at ISO on success (for the throttle stamp), else null
+// sent-at ISO for the throttle stamp
 export async function maybePing(
   settings: AppSettings,
   appVersion: string,

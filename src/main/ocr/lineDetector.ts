@@ -15,7 +15,7 @@ const PAD_Y_SHARE = 0.8
 const MIN_AREA = 6
 const MIN_W = 14
 const MIN_H = 5
-// lab training trims 5% off each end
+// lab training trims 5% per end
 const TARGET_SHRINK_X = 0.05
 
 export interface LineBox {
@@ -52,7 +52,6 @@ export class LineDetector {
     }
   }
 
-  // grayscale, top-left, padded dark
   private letterbox(png: Buffer): { data: Float32Array; scale: number } {
     const img = nativeImage.createFromBuffer(png)
     const { width: W, height: H } = img.getSize()
@@ -74,7 +73,7 @@ export class LineDetector {
   private components(prob: Float32Array): LineBox[] {
     const on = new Uint8Array(DET_W * DET_H)
     for (let i = 0; i < on.length; i++) on[i] = prob[i] > MASK_THRESH ? 1 : 0
-    // close word gaps along rows only, stacked lines stay apart
+    // rows only, keeps stacked lines apart
     for (let y = 0; y < DET_H; y++) {
       const row = y * DET_W
       let last = -1
@@ -130,7 +129,7 @@ export class LineDetector {
     const out: LineBox[] = []
     for (const b of this.components(prob)) {
       const ext = ((b.x1 - b.x0) * TARGET_SHRINK_X) / (1 - 2 * TARGET_SHRINK_X)
-      // short amounts drop their last digit without it
+      // short amounts lose their last digit
       const extR = Math.max(ext, b.y1 - b.y0)
       // fixed pad shrinks text on big captures
       const padY = PAD_Y_SHARE * (b.y1 - b.y0)

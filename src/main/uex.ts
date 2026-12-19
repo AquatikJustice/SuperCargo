@@ -21,14 +21,13 @@ const LOCATIONS_FILE = 'uex-locations.json'
 const COMMODITIES_FILE = 'uex-commodities.json'
 const GRIDFACES_FILE = 'uex-grid-faces.json'
 const OVERRIDES_FILE = 'uex-contract-overrides.json'
-// workers/box-lookup; empty asks Supabase directly
 const CROWD_LOOKUP_URL = 'https://supercargo-box-lookup.box-lookup.workers.dev'
 
 function cachePath(file: string): string {
   return path.join(app.getPath('userData'), file)
 }
 
-// dev reads the checked-out data, not the synced cache
+// dev uses repo data over cache
 export function workingTreeData(file: string): string | null {
   if (app.isPackaged) return null
   const candidates = [
@@ -98,7 +97,7 @@ export function loadCachedContractOverrides(): ContractOverride[] {
   return []
 }
 
-// set on main, no release: crowdBoxes false = off, crowdLookupUrl moves the edge cache
+// tunable from main without a release
 export function crowdConfig(): { on: boolean; lookupUrl: string } {
   const file = workingTreeData('contract-overrides.json') ?? cachePath(OVERRIDES_FILE)
   try {

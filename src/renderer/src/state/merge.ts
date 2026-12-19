@@ -10,16 +10,15 @@ export type RouteArgs = Parameters<typeof computeRoutePlan>
 type FitOpts = Parameters<typeof holdFit>[4]
 
 export interface HoldFit {
-  /** boxes with no seat on the grid, objectiveId#slot to scu */
+  /** objectiveId#slot to scu */
   homeless: Map<string, number>
-  /** card count, back to back visits fold */
+  /** back-to-back visits count once */
   stops: number
   trips: number
   feasible: boolean
 }
 
 export interface MergeProbe {
-  /** boxes the merge leaves without a grid seat */
   homeless: Array<{ key: string; scu: number }>
   /** off-grid room left, scu */
   stash: number
@@ -29,7 +28,6 @@ export interface MergeProbe {
   feasible: [boolean, boolean]
 }
 
-/** the grid's verdict on a plan, stashes kept */
 export function holdFit(
   contracts: HaulingContract[],
   plan: RoutePlan,
@@ -53,7 +51,7 @@ export function holdFit(
   return { homeless, stops, trips: plan.trips, feasible: plan.feasible }
 }
 
-/** one merge check, run in the route worker */
+/** runs in the route worker */
 export interface MergeAsk {
   route: RoutePlan
   /** caches the current plan's own fit */
@@ -62,7 +60,7 @@ export interface MergeAsk {
   pins: Record<string, number>
   nodeKey: string
   at: number
-  /** the target visit's own lines, they stay */
+  /** target visit's lines, never moved */
   anchors: string[]
   args: RouteArgs
   fit: { contracts: HaulingContract[]; order: string[]; grids: CargoGrid[]; opts: FitOpts }
@@ -91,7 +89,7 @@ export function probeMerge(ask: MergeAsk, ids: string[]): MergeProbe | null {
 
 export interface MergePick {
   full: MergeProbe | null
-  /** null = clean, move it all; else what seats, in card order */
+  /** null = clean merge */
   fits: string[] | null
 }
 

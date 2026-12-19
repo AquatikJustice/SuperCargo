@@ -9,7 +9,7 @@ export function stripMarkup(raw: string): string {
     .trim()
 }
 
-/** roster name for a logged commodity, whichever string set wrote it */
+// vanilla or StarStrings wording
 export function commodityName(raw: string, commodities: Commodity[]): string {
   const s = stripMarkup(raw)
   const n = normalize(s)

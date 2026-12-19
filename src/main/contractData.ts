@@ -1,5 +1,3 @@
-// optional contract details from local localization files
-
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { cleanTitle } from '@shared/contract'
@@ -57,7 +55,7 @@ function candidatePaths(gameLogPath: string, override: string): string[] {
     const dir = path.dirname(gameLogPath)
     for (const d of ['data', 'Data']) {
       const base = path.join(dir, d, 'Localization', 'english')
-      // global.ini first so contracts.ini can override it
+      // so contracts.ini can override it
       out.push(path.join(base, 'global.ini'))
       out.push(path.join(base, 'contracts.ini'))
     }
@@ -120,7 +118,7 @@ function parseFile(file: string, titles: Map<string, Entry[]>, descs: Map<string
   for (const line of raw.split('\n')) {
     const eq = line.indexOf('=')
     if (eq < 1) continue
-    const rawKey = line.slice(0, eq).replace(/,\w+$/, '').trim() // drop trailing ",tag"
+    const rawKey = line.slice(0, eq).replace(/,\w+$/, '').trim() // drop ",tag"
     const value = line.slice(eq + 1)
     let m = RE_TITLE_KEY.exec(rawKey)
     if (m) {
@@ -148,7 +146,6 @@ export function rebuild(settings: AppSettings): ContractDataStatus {
       if (/~mission\(/i.test(t.value) || /^\s*\[PH\]/i.test(t.value)) continue
       const title = cleanTitle(t.value)
       if (!title) continue
-      // match desc by suffix, else first
       const desc = (descList.find((d) => d.suffix === t.suffix) ?? descList[0])?.value ?? ''
       const blueprints = extractBlueprints(desc)
       const info: ContractInfo = {
@@ -159,7 +156,6 @@ export function rebuild(settings: AppSettings): ContractDataStatus {
       }
       const norm = normalize(title)
       if (!norm) continue
-      // on collision keep whichever has blueprints
       const existing = byTitle.get(norm)
       if (!existing || (!existing.blueprints.length && blueprints.length)) {
         if (!existing) knownNorms.push(norm)
@@ -188,7 +184,7 @@ export function lookupByTitle(rawTitle: string): ContractInfo | null {
   if (!norm) return null
   const direct = byTitle.get(norm)
   if (direct) return direct
-  // high threshold so noise resolves without false matches
+  // high bar, no false matches
   const res = bestMatch(norm, knownNorms, { threshold: 0.92, limit: 1 })
   return res.match ? byTitle.get(res.match) ?? null : null
 }

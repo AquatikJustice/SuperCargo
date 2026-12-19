@@ -1,5 +1,3 @@
-// the game's local telemetry feed; nothing here leaves the PC
-
 import { EventEmitter } from 'node:events'
 import * as grpc from '@grpc/grpc-js'
 import { fromJSON } from '@grpc/proto-loader'
@@ -8,7 +6,7 @@ import type { GamePlace, GameState } from '@shared/types'
 
 const ADDRESS = '127.0.0.1:2942'
 const RETRY_MS = 5000
-// the game locks every caller out for a second after a burst of bad passphrases
+// bad passphrase bursts lock everyone out
 const LOCKOUT_MS = 2000
 const ETA_SLACK_MS = 2000
 
@@ -16,7 +14,7 @@ export type FeedStatus = GameState['feed']
 
 export interface FeedSnapshot {
   path?: GamePlace[]
-  /** when path last changed, so a later log zone can sit under it */
+  /** a later log zone nests under it */
   pathAt?: number
   ship?: { cls: string; name: string }
   seated?: boolean
@@ -114,7 +112,7 @@ export class GameFeed extends EventEmitter {
       this.call = null
       if (e.code === grpc.status.CANCELLED) return
       if (e.code === grpc.status.UNAUTHENTICATED) {
-        // retrying a stale passphrase would lock out the player's other tools too
+        // retries would lock out other tools too
         this.setStatus('badPassphrase')
         return
       }
@@ -140,7 +138,7 @@ export class GameFeed extends EventEmitter {
         next.path = path
       }
     }
-    // the vehicle section only comes while you control one; the ship stays known after
+    // vehicle only sent while piloting
     const v = f.vehicle?.state
     if (v?.class_name) next.ship = { cls: v.class_name, name: v.name ?? '' }
     next.landed = v ? !!v.flight?.state?.is_landed : undefined
@@ -155,7 +153,7 @@ export class GameFeed extends EventEmitter {
     const d = f.game?.debug
     if (d?.shard_id) next.shard = { id: d.shard_id, name: d.shard_name || undefined }
 
-    // a countdown only needs re-sending when it drifts
+    // resend only on drift
     const prevAt = this.snap.qt?.arriveAt
     if (next.qt?.arriveAt && prevAt && Math.abs(next.qt.arriveAt - prevAt) < ETA_SLACK_MS) next.qt.arriveAt = prevAt
     this.snap = next

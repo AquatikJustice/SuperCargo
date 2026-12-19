@@ -1,25 +1,3 @@
-// Build a glyph atlas: pull real SC-font glyph bitmaps from (line-image, text)
-// pairs so the training-data generator can build pixel-accurate samples.
-//
-// Two input sources (both optional, used together):
-//   1. OCR confirm-modal harvest: %APPDATA%/supercargo/ocr-samples/data/<id>.png
-//      plus <id>.json (the json's `text` is what the user confirmed). These are
-//      clean mobiGlas line crops, the best real-font source.
-//   2. A manual refs file (--refs <json>): [{ image, text, crop?:{x,y,w,h} }]
-//      for hand-cropped lines whose text you type in.
-//
-// Steps per image: binarize (Otsu) -> split into text rows (horizontal
-// projection) -> split each row into glyphs (vertical projection) -> match the
-// boxes 1:1 with the non-space characters of that row's label -> save each glyph
-// as an alpha cutout (alpha = normalized ink, so glyphs draw onto any
-// background). Output:
-//   <out>/glyphs/<codepoint>/<n>.png
-//   <out>/atlas.json     { glyphs:{char:{cp,samples:[{file,w,h}]}}, meta:{...} }
-//
-// Usage:
-//   node scripts/build-glyph-atlas.mjs --out glyph-atlas [--refs refs.json]
-//                                      [--samples <dir>] [--minlum 70]
-
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -32,8 +10,6 @@ const OUT = path.resolve(getArg('out', 'glyph-atlas'))
 const REFS = getArg('refs', '')
 const SAMPLES = getArg('samples', path.join(os.homedir(), 'AppData', 'Roaming', 'supercargo', 'ocr-samples', 'data'))
 const GLYPH_DIR = path.join(OUT, 'glyphs')
-
-// ---- pixel helpers ----------------------------------------------------------
 
 async function loadPixels(buf) {
   const img = await loadImage(buf)
@@ -49,7 +25,6 @@ async function loadPixels(buf) {
   return { lum, w, h }
 }
 
-/** Otsu threshold for a luminance array. */
 function otsu(lum) {
   const hist = new Array(256).fill(0)
   for (const v of lum) hist[Math.min(255, Math.max(0, v | 0))]++
@@ -70,7 +45,6 @@ function otsu(lum) {
   return thresh
 }
 
-/** Find runs of consecutive indices where pred(i) is true. */
 function runs(length, pred, minGap = 1) {
   const out = []
   let start = -1, gap = 0
@@ -87,8 +61,6 @@ function runs(length, pred, minGap = 1) {
   return out
 }
 
-// ---- segmentation -----------------------------------------------------------
-
 function segmentRows(lum, w, h, thresh) {
   const rowInk = new Array(h).fill(0)
   for (let y = 0; y < h; y++) {
@@ -96,7 +68,6 @@ function segmentRows(lum, w, h, thresh) {
     for (let x = 0; x < w; x++) if (lum[y * w + x] > thresh) c++
     rowInk[y] = c
   }
-  // A row counts as text if it has a few ink pixels; allow 1px gaps inside a line.
   return runs(h, (y) => rowInk[y] > Math.max(1, w * 0.01), 2)
 }
 
@@ -108,10 +79,8 @@ function segmentGlyphs(lum, w, y0, y1, thresh) {
     for (let y = y0; y < y1; y++) if (lum[y * w + x] > thresh) c++
     colInk[x] = c
   }
-  // Treat ~12% of band height as the gap between glyphs; runs() minGap handles it.
   const gap = Math.max(1, Math.round(bandH * 0.12))
   const boxes = runs(w, (x) => colInk[x] > 0, gap)
-  // trim each box to its real top and bottom
   return boxes.map(([x0, x1]) => {
     let ty = y1, by = y0
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
@@ -120,8 +89,6 @@ function segmentGlyphs(lum, w, y0, y1, thresh) {
     return { x0, x1, y0: Math.min(ty, by - 1), y1: Math.max(by, ty + 1) }
   })
 }
-
-// ---- glyph extraction -------------------------------------------------------
 
 const atlas = { glyphs: {}, meta: { sources: 0, lines: 0, mismatches: 0, gapWidths: [], bandHeights: [] } }
 const counters = {}
@@ -132,7 +99,7 @@ function saveGlyph(lum, w, box, thresh, ch, bandTop, bandH) {
   const canvas = createCanvas(gw, gh)
   const ctx = canvas.getContext('2d')
   const img = ctx.createImageData(gw, gh)
-  // Alpha = normalized ink above threshold; RGB = white (tint when drawing).
+  // white, tinted at draw time
   let maxv = thresh + 1
   for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
     const v = lum[(box.y0 + y) * w + (box.x0 + x)]
@@ -155,15 +122,13 @@ function saveGlyph(lum, w, box, thresh, ch, bandTop, bandH) {
   fs.writeFileSync(path.join(OUT, file), canvas.toBuffer('image/png'))
 
   const g = (atlas.glyphs[ch] ||= { cp, samples: [] })
-  // `top` = glyph ink offset from the line band top, so drawing can place
-  // ascenders/descenders on a common baseline. `bandH` = the row height.
+  // shared baseline at draw time
   g.samples.push({ file, w: gw, h: gh, top: box.y0 - bandTop, bandH })
 }
 
 async function processPair(buf, text, crop) {
   let { lum, w, h } = await loadPixels(buf)
   if (crop) {
-    // cut the sub-rectangle out of the full image
     const { x, y, w: cw, h: ch } = crop
     const out = new Float32Array(cw * ch)
     for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) out[j * cw + i] = lum[(y + j) * w + (x + i)]
@@ -174,7 +139,6 @@ async function processPair(buf, text, crop) {
   const lines = text.split('\n').map((l) => l.trimEnd()).filter((l) => l.length)
   atlas.meta.sources++
 
-  // Match detected rows to label lines by position; counts must be equal.
   if (rows.length !== lines.length) {
     atlas.meta.mismatches++
     return { ok: false, reason: `rows ${rows.length} != lines ${lines.length}` }
@@ -188,7 +152,7 @@ async function processPair(buf, text, crop) {
     atlas.meta.lines++
     if (boxes.length !== chars.length) {
       atlas.meta.mismatches++
-      continue // skip the unclear line so misaligned glyphs don't get into the atlas
+      continue // keep misaligned glyphs out
     }
     atlas.meta.bandHeights.push(y1 - y0)
     for (let i = 0; i < boxes.length; i++) {
@@ -199,8 +163,6 @@ async function processPair(buf, text, crop) {
   }
   return { ok: true, saved }
 }
-
-// ---- gather inputs ----------------------------------------------------------
 
 async function run() {
   fs.mkdirSync(GLYPH_DIR, { recursive: true })

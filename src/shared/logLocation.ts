@@ -1,11 +1,11 @@
-// the log writes addresses ("Rat's Nest at the L5 Lagrange of Pyro V"); the roster wants names
+// log gives addresses, roster wants names
 
 import type { Location } from './types'
 import { isSystemDestination } from './contract'
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
-// the suffix isn't just garbage, its body names the system: the gateway disambiguator
+// suffix body picks the gateway's system
 const RE_ADDRESS =
   /^(.*?)\s+(?:at\s+the\s+L[1-5]\s+Lagrange\s+of|above|in\s+orbit\s+(?:of|around)|near|on)\s+([A-Za-z][A-Za-z ]*?)(?:\s+[IVXL]+)?\s*\.?$/i
 
@@ -28,10 +28,9 @@ export function splitLogAddress(raw: string): { name: string; systemHint?: strin
   return { name: m[1].trim(), systemHint: BODY_SYSTEM[body] }
 }
 
-/** resolve a log location string to its roster name; falls back to the culled name */
 export function resolveLogLocation(raw: string, locations: Location[]): string {
   const trimmed = raw.trim()
-  // bare-system drops stay bare, they gate the OCR capture
+  // bare systems stay bare, they gate OCR
   if (!trimmed || isSystemDestination(trimmed) || !locations.length) return trimmed
   const { name, systemHint } = splitLogAddress(trimmed)
   const n = norm(name)
@@ -63,7 +62,7 @@ export function resolveLogLocation(raw: string, locations: Location[]): string {
 
 const TAG = /\s*\([^)]*\)\s*$/
 
-// bare gateway names take the other stops' system
+// gateways take the other stops' system
 export function sameSystemGateway(name: string, stops: string[], locations: Location[]): string {
   if (!TAG.test(name)) return name
   const sysOf = (s: string): string | undefined => locations.find((l) => norm(l.name) === norm(s))?.system

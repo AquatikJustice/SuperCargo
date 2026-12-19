@@ -1,5 +1,3 @@
--- crew mode from 1.0: the leader's sign-in writes, only sign-ins that joined by code read
-
 create table if not exists public.crews (
   code text primary key,
   leader uuid not null default auth.uid(),
@@ -45,7 +43,7 @@ drop policy if exists crews_end on public.crews;
 create policy crews_end on public.crews for delete to authenticated
   using (leader = (select auth.uid()));
 
--- read policy above looks itself up here
+-- the read policy checks this
 drop policy if exists crew_members_own on public.crew_members;
 create policy crew_members_own on public.crew_members for select to authenticated
   using (user_id = (select auth.uid()));
@@ -55,7 +53,6 @@ grant select, insert, update, delete on public.crews to authenticated;
 grant select on public.crew_members to authenticated;
 grant select, insert, update, delete on public.crews, public.crew_members to service_role;
 
--- false = no such crew
 create or replace function public.crew_join(crew text)
 returns boolean
 language plpgsql security definer
@@ -73,7 +70,7 @@ $$;
 revoke all on function public.crew_join(text) from public, anon;
 grant execute on function public.crew_join(text) to authenticated, service_role;
 
--- force-quit leaders leave rows behind; each new crew sweeps them
+-- force-quit leaders leave rows behind
 create or replace function public.crews_sweep()
 returns trigger
 language plpgsql security definer

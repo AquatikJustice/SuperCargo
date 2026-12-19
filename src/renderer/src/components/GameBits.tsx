@@ -15,7 +15,6 @@ export function useCountdown(arriveAt?: number): number | null {
 
 export const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 
-/** the jump you're in, or null */
 export function useJump(): { dest: string; sec: number | null } | null {
   const qt = useStore((s) => s.game.qt)
   const sec = useCountdown(qt?.state === 'QUANTUM_TRAVEL_STATE_TRAVELING' ? qt.arriveAt : undefined)
@@ -46,7 +45,6 @@ export function QtTimer({ size = 14 }: { size?: number }): React.ReactElement | 
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
-/** seconds left when the jump is to this stop */
 export function useStopEta(name: string): number | null {
   const jump = useJump()
   if (!jump?.dest || jump.sec == null || norm(jump.dest) !== norm(name)) return null

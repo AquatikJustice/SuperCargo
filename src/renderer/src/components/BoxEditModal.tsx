@@ -12,7 +12,6 @@ export default function BoxEditModal({
   onClose
 }: {
   commodity: string
-  /** the breakdown the app assumed, for the "was" hint */
   scu: number
   boxes: BoxAllocation[]
   onSave: (boxes: BoxAllocation[]) => void

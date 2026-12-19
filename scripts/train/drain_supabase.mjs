@@ -1,7 +1,4 @@
-// drain ocr-samples bucket to a local training set, --delete clears it.
-// needs SUPABASE_SECRET_KEY in env. never embed the secret key in the app.
-//   node scripts/train/drain_supabase.mjs --out harvested --delete
-// output matches gen-training-data.mjs (labels.jsonl + images/).
+// secret key only, never bundle it
 
 import fs from 'node:fs'
 import path from 'node:path'

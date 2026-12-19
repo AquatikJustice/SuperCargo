@@ -73,7 +73,6 @@ export function buildRouteLoadingPlan(
   const byObjective = new Map(
     activeContracts(contracts).flatMap((c) => c.objectives.map((o) => [o.id, { c, o }] as const))
   )
-  // trips each objective rides on
   const tripSpan = new Map<string, number[]>()
   for (const s of plan.steps) {
     for (const r of s.loadRefs) {
@@ -91,7 +90,7 @@ export function buildRouteLoadingPlan(
     const { c, o } = found
     const span = tripSpan.get(o.id) ?? [trip]
     const puIndex = (o.pickups ?? []).findIndex((n) => normLoc(n) === normLoc(label))
-    // reconstruct boxes for older models
+    // older plans lack boxes
     const loadBoxes = ref.boxes ?? boxList(calculateBoxes(ref.scu, c.maxBoxSize))
     return {
       ref: c.ref,
@@ -133,7 +132,6 @@ export function buildRouteLoadingPlan(
   return stops
 }
 
-// one drop or destination load
 export function withStartStep(steps: LoadingStep[], startLocation: string): LoadingStep[] {
   if (!steps.length) return []
   const first = steps[0]
@@ -199,10 +197,8 @@ function tellsForPool(pool: ObjPool[]): Map<string, string | null> {
   return tells
 }
 
-// scu aboard per step plus the peak; feeds the load bar (fill=series[i], tick=peak)
 export function loadProfile(steps: LoadingStep[]): { series: number[]; peak: number } {
-  // a stateful route plans no pickup for cargo already aboard, so anything
-  // dropped before the plan ever loads it started the trip on the ship
+  // dropped before any load = started aboard
   const loaded = new Map<string, number>()
   let start = 0
   for (const s of steps) {
@@ -228,7 +224,7 @@ export function loadProfile(steps: LoadingStep[]): { series: number[]; peak: num
   return { series, peak: series.length ? Math.max(start, ...series) : start }
 }
 
-// load steps read as loaded; drops come off per turn-in
+// drops stay aboard until turned in
 export function aboardAt(steps: LoadingStep[], series: number[], idx: number, turnedIn: Record<string, number>): number {
   if (!series.length) return 0
   const i = Math.max(0, Math.min(idx, series.length - 1))
@@ -297,7 +293,7 @@ export function buildLoadingSteps(
   return steps
 }
 
-// deferred pickups drop their load/drop steps (ticked cargo stays aboard); grabbed ones load at first visit, not the planned return
+// grabs load on the first visit
 export function filterDeferredSteps(
   steps: LoadingStep[],
   deferred: ReadonlySet<string>,
@@ -309,7 +305,6 @@ export function filterDeferredSteps(
   const movedFrom = new Map<number, Set<string>>()
   const movedTo = new Map<number, LoadingStep['lines']>()
   if (grabbed?.size) {
-    // grabs land on the node's last load step of its first visit, at or ahead of the user
     const target = new Map<string, number>()
     let i = 0
     while (i < steps.length) {
@@ -319,7 +314,7 @@ export function filterDeferredSteps(
       while (e < steps.length && steps[e].nodeKey === steps[i].nodeKey) {
         if (steps[e].kind === 'load') {
           lastLoad = e
-          // a visit with everything ticked is behind the walker; grabbed cargo would strand there
+          // all-ticked visits are behind the walker
           if (!steps[e].loadIds.length || steps[e].loadIds.some((id) => !ticked(id))) open = true
         }
         e++
@@ -342,7 +337,7 @@ export function filterDeferredSteps(
   steps.forEach((s, i) => {
     const away = movedFrom.get(i)
     const lines = s.lines.filter((l) => !gone(l.objectiveId) && !away?.has(l.objectiveId))
-    // grabbed pickups get their own step per destination, not lumped into another group's step
+    // one step per destination
     const emitGrabbed = (): void => {
       const incoming = movedTo.get(i)
       if (!incoming?.length) return
@@ -355,7 +350,7 @@ export function filterDeferredSteps(
       for (const [dest, ls] of byDest)
         out.push({ ...s, kind: 'load', boundFor: dest, groupPos: 0, groupTotal: 0, lines: ls, loadIds: ls.map((l) => l.objectiveId), dropIds: [] })
     }
-    // a step that lost all its lines drops out; a born-empty step (step 0) stays
+    // born-empty step 0 stays
     if (!lines.length && s.lines.length) {
       emitGrabbed()
       return
@@ -373,8 +368,7 @@ export function filterDeferredSteps(
   return out
 }
 
-// drops lag a step
-// walked steps stay put, the rest comes from the route
+// walked steps stay put
 export function followRouteSteps(
   steps: LoadingStep[],
   idx: number,
@@ -389,7 +383,7 @@ export function followRouteSteps(
   const boxesOf = new Map(objs.map((o) => [o.id, boxList(o.boxes)] as const))
   const lineCount = new Map<string, number>()
   for (const s of steps) for (const id of s.loadIds) lineCount.set(id, (lineCount.get(id) ?? 0) + 1)
-  // box edit corrects a one-visit load
+  // box edits fix single-visit loads
   const prefix = steps.slice(0, started ? idx + 1 : idx).map((s) => {
     if (s.kind !== 'load') return s
     const lines = s.lines.map((l) => {
@@ -436,9 +430,9 @@ export function buildLoadEvents(
   }
   for (const arr of pool.values()) arr.sort((a, b) => b.size - a.size)
   const aboard = new Map<string, Set<string>>()
-  // a delivered box never boards again; a later trip's chunk is other boxes
+  // delivered boxes never board again
   const boarded = new Set<string>()
-  // planned boxes, then biggest; never drops cargo; release mirrors it
+  // planned first, then biggest
   const take = (objId: string, scu: number, sizes: number[] = []): PackBox[] => {
     const have = aboard.get(objId) ?? new Set<string>()
     const got: PackBox[] = []
@@ -483,7 +477,7 @@ export function buildLoadEvents(
   }
   const events: LoadEvent[] = []
   let pendingDrop: string[] = []
-  // aboard cargo whose pickup step is gone (resume): load it at step 0 so it doesn't vanish
+  // resumed cargo loads at step 0
   const willLoad = new Set(loadSteps.flatMap((s) => (s.kind === 'load' ? s.loadIds : [])))
   const preload: PackBox[] = []
   if (aboardObjs) {

@@ -1,11 +1,11 @@
-// game bug prints the slot name instead of the stop
+// game bug prints slot name, not stop
 const PLACEHOLDER_RE = /^(?:location|destination)\s*\d*\s*address\s*\d*$/i
 
 export function isBrokenSlotToken(s: string): boolean {
   return PLACEHOLDER_RE.test(s.trim())
 }
 
-// game logs cross-system drops as just "Pyro System", real station needs OCR
+// cross-system drops log only the system
 export function isSystemDestination(dest: string): boolean {
   return /^[a-z][a-z0-9 ]*\ssystem$/i.test(dest.trim())
 }
@@ -39,7 +39,7 @@ export function isHaulingContract(generator: string, contractName: string, title
   return /haul/i.test(title)
 }
 
-// in-game names where the humanized generator isn't right
+// where humanizing gets the name wrong
 const PARTY_NAMES: Record<string, string> = {
   covalex_hauling: 'Covalex'
 }

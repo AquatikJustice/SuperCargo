@@ -1,4 +1,4 @@
-// box dims in grid cells, 1 cell = 1 scu cube
+// grid cells, 1 cell = 1 scu
 
 export interface BoxDims {
   w: number

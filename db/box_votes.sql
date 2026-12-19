@@ -1,5 +1,3 @@
--- crowd box breakdowns, one row per hand-fixed line; matched on game, contract, commodity, scu only
-
 create table if not exists public.box_votes (
   id bigint generated always as identity primary key,
   voted_at timestamptz not null default now(),
@@ -19,12 +17,12 @@ create table if not exists public.box_votes (
 
 create index if not exists box_votes_print_idx on public.box_votes (game_version, contract_name);
 
--- clients only go through the two functions below
+-- clients only via the functions below
 alter table public.box_votes enable row level security;
 revoke all on public.box_votes from anon, authenticated;
 grant select, insert, update, delete on public.box_votes to service_role;
 
--- "32:5,16:1", biggest first; null unless every size is real and they add up
+-- null unless sizes sum to scu
 create or replace function public.box_canon(boxes text, scu int)
 returns text
 language sql immutable
@@ -79,7 +77,7 @@ begin
 end
 $$;
 
--- each device's latest per print; ties answer nothing; capped so junk can't bloat it
+-- latest vote per device; ties answer nothing
 create or replace function public.box_lookup(game text, contract text)
 returns jsonb
 language sql stable security definer

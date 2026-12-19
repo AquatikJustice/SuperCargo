@@ -1,6 +1,3 @@
-// Builds src/shared/cargoGrids.ts from sc-cargo + datamine fallback.
-// npm run gen:grids
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -58,7 +55,6 @@ function buildScIndex(ships) {
   return byKey
 }
 
-// roster name to sc-cargo [manufacturer, name]
 const ALIAS = {
   'Argo MPUV Cargo': ['Argo', 'MPUV-C'],
   'Argo MPUV Tractor': ['Argo', 'MPUV-T'],
@@ -94,10 +90,9 @@ function matchSc(scIndex, ship) {
   return null
 }
 
-// stale sc-cargo geometry, use datamine
+// sc-cargo geometry is stale
 const PREFER_DATAMINE = new Set(['Aegis Hammerhead', 'MISC Hull A'])
 
-// reference-only groups, explicit
 const REFERENCE_ONLY_GROUPS = { 'Drake Ironclad': [1] }
 
 const MODULE_OF = {
@@ -106,7 +101,7 @@ const MODULE_OF = {
   'RSI Aurora Mk II': (gi) => (gi === 0 ? 'aurora-mkii-cargo' : undefined)
 }
 
-// lift pads sc-cargo lacks, reference-only
+// sc-cargo lacks these lift pads
 const lift = (id, name, x, y, z) => ({
   id,
   name,
@@ -125,7 +120,7 @@ const ADD_GRIDS = {
   'Drake Ironclad Assault': [lift('lift-1', 'Lift 1', -4, 0, 0), lift('lift-2', 'Lift 2', -4, 0, 8)]
 }
 
-// curated module bays absent from every source
+// module bays no source has
 const MODULE_GRIDS = {}
 
 function makeNamePicker(dmGrids) {

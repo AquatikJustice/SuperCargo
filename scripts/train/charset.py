@@ -1,12 +1,4 @@
-"""Character set for the CRNN+CTC OCR model.
-
-Convention shared with the TypeScript OnnxEngine (src/main/ocr/onnxEngine.ts):
-  - index 0 is the CTC BLANK token (stored as "<blank>")
-  - indices 1..N are the real characters
-  - charset.json is written next to model.onnx so inference uses the SAME mapping
-
-Build the charset from the training labels so it always covers what we render.
-"""
+"""index 0 is ctc blank, same as onnxEngine.ts"""
 import json
 import os
 
@@ -14,7 +6,6 @@ BLANK = "<blank>"
 
 
 def build_charset(texts):
-    """Collect every character that appears in the labels (newlines excluded)."""
     chars = set()
     for t in texts:
         for ch in t:
@@ -43,11 +34,10 @@ class Charset:
         return len(self.chars)
 
     def encode(self, text):
-        """Text -> list of class indices (unknown chars skipped)."""
         return [self.stoi[c] for c in text if c in self.stoi and c != "\n"]
 
     def decode_indices(self, indices):
-        """Raw index list -> string (no CTC collapse; that's in decode.py)."""
+        """no ctc collapse, see decode.py"""
         return "".join(self.chars[i] for i in indices if 0 <= i < len(self.chars))
 
     @classmethod
@@ -56,7 +46,6 @@ class Charset:
 
 
 if __name__ == "__main__":
-    # Quick CLI: build a charset.json from a labels.jsonl
     import argparse
 
     ap = argparse.ArgumentParser()

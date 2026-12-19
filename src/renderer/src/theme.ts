@@ -31,15 +31,15 @@ export const F = {
 export const GLOW = '0 0 7px rgba(255,210,30,0.45)'
 export const GLOW_SOFT = '0 0 5px rgba(255,210,30,0.20)'
 
-// golden-angle stepping clustered too green; hand-picked hues alternate warm/cool instead
+// golden-angle stepping clustered too green
 const STOP_HUES: [number, number, number][] = [
-  [0, 85, 66],   // red
-  [212, 90, 64], // blue
-  [32, 95, 58],  // orange
-  [265, 80, 72], // violet
-  [145, 62, 52], // green
-  [325, 90, 70], // pink
-  [184, 70, 50]  // cyan
+  [0, 85, 66],
+  [212, 90, 64],
+  [32, 95, 58],
+  [265, 80, 72],
+  [145, 62, 52],
+  [325, 90, 70],
+  [184, 70, 50]
 ]
 
 export function stopColor(index: number): string {
@@ -52,7 +52,6 @@ export function fmt(n: number): string {
   return n.toLocaleString('en-US')
 }
 
-// distances come in gigameters; show the largest unit that reads >= 1
 export function fmtDistance(gm: number): string {
   const m = Math.max(0, gm) * 1e9
   if (m >= 1e9) return `${(m / 1e9).toFixed(1)} Gm`

@@ -1,5 +1,3 @@
-// parse contract text to objectives; fuzzy matching is a separate step (fuzzy.ts)
-
 import { bestMatch, similarity } from './fuzzy'
 import { matchCommodity } from './commodity'
 import type { Commodity, Location, MatchResult, OcrObjective, OcrWord } from './types'
@@ -17,34 +15,33 @@ export interface ParsedOcr {
   reward?: number
 }
 
-// ocr slash look-alikes; one separator so digit count disambiguates total
+// slash look-alikes; one char so totals parse
 const FRAC = '[\\/71|lI]'
-// group 1 is the total, not the done count
+// group 1 is total, not done
 const RE_DELIVER_TO = new RegExp(`deliver\\s+\\d+?\\s*${FRAC}\\s*(\\d+)\\s*scu\\s+of\\s+(.+?)\\s+to\\s+([^.\\n]+)`, 'gi')
-// glare can eat the count; keep the objective, scu 0 = fill in review
+// glare eats the count, scu 0 = review
 const RE_DELIVER_NOAMT = /deliver\b[^a-z0-9\n]*scu\s+of\s+(.+?)\s+to\s+([^.\n]+)/gi
 const RE_DELIVERED_TO = /(\d+)\s*scu\s+of\s+(.+?)\s+delivered\s+to\s+([^.\n]+)/gi
 const RE_GENERIC = /(\d+)\s*scu\s+of\s+(.+?)\s+to\s+([^.\n]+)/gi
 // commodity is the line above
 const RE_PANEL_LINE = new RegExp(`^(.+?):\\s*\\d+?\\s*${FRAC}\\s*(\\d+)\\s*scu\\b`, 'i')
-// the bullet glyph bleeds in: Deollect, Dcolect, LCollect
+// bullet bleeds in: Deollect, Dcolect, LCollect
 const COLLECT = '\\b(?:[a-z]{0,2}(?:co|c|o)i?l{1,2}|[a-z]{0,3}ll)ect\\b'
 // never a commodity name
 const RE_NOISE_LINE = new RegExp(`scu|deliver|${COLLECT}|objective|reward|elevator|^\\s*[-•]`, 'i')
 const RE_COLLECT = new RegExp(`${COLLECT}\\s+(.+?)\\s+from\\s+([^.\\n]+)`, 'gi')
-// details list is authoritative; slot order and placeholder tokens are the broken-slot clues
+// details list wins; order shows broken slots
 const RE_PICKUP_LIST =
   /pick\s*-?\s*up\s+locations?\s*(?:\([^)]*\))?\s*:?\s*([\s\S]*?)(?=drop\s*-?\s*off\s+location|primary\s+objectives|reputation\s+awarded|by\s+the\s+way|and\s+don|thanks\s+in|contract\s+deadline|reward\b|$)/i
 const RE_LIST_SPLIT = /[-•·]?\s*(?:freight\s+)?\w{0,2}levator\s+at\s+/i
 
-// box-size wording, most specific first
+// most specific first
 const BOX_PATTERNS = [
-  // most reliable, so check first
   /(\d+)\s*scu\s+(?:cargo\s+)?containers?/i,
   /(?:all\s+)?(\d+)\s*scu\s+(?:in\s+size\s+)?or\s+smaller/i,
   /max(?:imum)?\s+(?:container|box)[^0-9]{0,24}(\d+)\s*scu/i,
   /max(?:imum)?\s+size\s+of\s+(?:the\s+)?(?:cargo\s+)?containers?\s+is\s+(\d+)\s*scu/i,
-  // each names a container; any number snaps
+  // names a container; any number snaps
   /containers?\b[^.\d]{0,24}?\b(?:up\s+to|at\s+most|as\s+big\s+as|(?:no\s+)?(?:bigger|larger)\s+than)\s+(\d+)\s*scu/i,
   /(?:largest|biggest)\s+(?:cargo\s+)?container\b[^.\d]{0,60}?\bis\s+(\d+)\s*scu/i,
   /container\s+size\s+(?:at|of|is)\s+(\d+)\s*scu/i,
@@ -56,19 +53,19 @@ const BOX_PATTERNS = [
 
 const BOX_SIZES = [1, 2, 4, 8, 16, 24, 32]
 
-// no spaces, so it can't bridge two figures
+// no spaces, can't bridge two figures
 const NUM = '([0-9][0-9.,]*[0-9]|[0-9])'
-// lenient for ocr slop: rewarc / rewerd / rewald
+// ocr slop: rewarc, rewerd, rewald
 const REWARD_LABEL = 'rew[ae][rl][a-z]?'
 const RE_REWARD_LABEL_CUR = new RegExp(`${REWARD_LABEL}[^0-9]{0,18}${NUM}\\s*a?\\s*u\\s?ec`, 'i')
-// grouping or 4+ digits, so a stray scu count can't win
+// so stray scu counts can't win
 const RE_REWARD_LABEL_NUM = new RegExp(
   `${REWARD_LABEL}[^0-9]{0,18}([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})`,
   'i'
 )
 const RE_AUEC = new RegExp(`${NUM}\\s*a?\\s*u\\s?ec`, 'gi')
 const RE_AUEC_PRE = new RegExp(`a?\\s*u\\s?ec\\s*${NUM}`, 'gi')
-// last resort: biggest money-shaped figure, not a fraction or scu count
+// last resort, biggest money-shaped figure
 const RE_MONEY = /(?<![\d/.,])(\d{1,3}(?:[.,]\d{3})+|\d{5,})(?!\s*\/)(?!\s*scu)/gi
 
 function toAmount(s: string): number {
@@ -76,7 +73,6 @@ function toAmount(s: string): number {
   return Number.isFinite(n) ? n : 0
 }
 
-/** pull reward (aUEC), most reliable signal first */
 export function parseReward(text: string): number | undefined {
   for (const re of [RE_REWARD_LABEL_CUR, RE_REWARD_LABEL_NUM]) {
     const m = re.exec(text)
@@ -104,7 +100,6 @@ export function parseReward(text: string): number | undefined {
   return best > 0 ? best : undefined
 }
 
-// body name -> station-code prefix, see normalizeDestination
 const BODY_CODE: Record<string, string> = {
   hurston: 'HUR',
   crusader: 'CRU',
@@ -112,11 +107,10 @@ const BODY_CODE: Record<string, string> = {
   microtech: 'MIC',
   pyro: 'PYR'
 }
-// long lagrange address form, lenient for ocr noise; lag digit is one char since L5 reads as LS
+// L5 reads as LS, so one char
 const RE_LAGRANGE_ADDRESS =
   /^(.+?)\s+at\s+(hurston|crusader|arccorp|micro\s?tech|pyro)['']?\s*s?\s+L\s?([1-5sSiIlLzZaA])\s+lagrange\s+point/i
 
-/** map a lag glyph or its ocr look-alike to 1-5 */
 function lagDigit(ch: string): string | null {
   switch (ch.toLowerCase()) {
     case '1':
@@ -139,7 +133,7 @@ function lagDigit(ch: string): string | null {
   }
 }
 
-// drop a trailing sentence (". " + capital), keep "Inc." (". " + lowercase)
+// capital after ". " so "Inc." survives
 function cutSentence(s: string): string {
   return s.replace(/\.\s+[A-Z].*$/s, '')
 }
@@ -153,21 +147,21 @@ function cleanFragment(s: string): string {
     .trim()
 }
 
-// cut at the first trailing ui/prose word; "c?ontract" since ocr drops the leading C of "Contractor"
+// ocr drops the C of Contractor
 const DEST_TAIL = new RegExp(
   `\\b(?:rewar\\w*|accept\\w*|abandon\\w*|share\\w*|a?uec|scu|deliver\\w*|objective\\w*|complete\\w*|active|tracked|c?ontract\\w*|mission\\w*|location|for\\s+(?:you|a|an|the)|is\\s+(?:a|an|the))\\b|${COLLECT}`,
   'i'
 )
 
-// body-scoped so it can't eat a real location
+// body-scoped, can't eat real locations
 const DEST_BODY_SUFFIX =
   /\s+(?:on\s+(?:hurston|crusader|arccorp|micro\s?tech|pyro|magnus|terra|nyx|stanton)|above|within)\b.*$/i
 
-// mission flavor words that never appear in a real location name; means we ran into prose
+// flavor words, never in location names
 const DEST_PROSE =
   /\b(?:seems|like|currently|whatever|smaller|cargo|separated|delivered|spots?|encourage|contractors?|please|expect|greetings|thanks|prompt|anything|anywhere|folks|waiting|distributed)\b/i
 
-// cut at the suffix word so wrapped prose isn't appended; keeps a trailing pad code like "Depot S4LD01"
+// stops wrapped prose, keeps pad codes
 const STATION_SUFFIX =
   /\b(?:station|spaceport|outpost|depot|harbou?r|hub|gateway|complex|platform|plant|refinery|processing|workcenter|cent(?:er|re))\b/i
 const PAD_CODE = /^\s+[A-Z0-9][A-Z0-9-]{1,7}\b/
@@ -177,9 +171,9 @@ function anchorToStation(s: string): string {
   if (!m) return s
   const end = m.index + m[0].length
   const after = s.slice(end)
-  // leave lagrange form intact for normalizeDestination to rebuild the code
+  // lagrange form, rebuilt later
   if (/^\s+at\s/i.test(after)) return s
-  // keep the body qualifier, it's the disambiguator not prose
+  // body qualifier disambiguates, not prose
   if (/^\s+on\s+\S/i.test(after)) return s
   const pad = PAD_CODE.exec(after)
   return s.slice(0, end + (pad ? pad[0].length : 0))
@@ -189,21 +183,20 @@ function trimDestinationTail(s: string): string {
   return anchorToStation(
     s.split(DEST_TAIL)[0].replace(DEST_BODY_SUFFIX, '')
   )
-    // trailing reward, no keyword: grouped / 4+ only, so "L1"/"Area18" survive
+    // trailing reward; spares "L1" and "Area18"
     .replace(/\s+\d{1,3}(?:[.,]\d{3})+\s*$/g, '')
     .replace(/\s+\d{4,}\s*$/g, '')
     .replace(/[\s,;:.\-•·|>]+$/g, '')
     .trim()
 }
 
-/** rebuild the leading "HUR-L1 ..." code from a long lagrange address */
 function normalizeDestination(dest: string): string {
   const m = RE_LAGRANGE_ADDRESS.exec(dest)
   if (!m) return dest
   const station = m[1].trim()
   const body = BODY_CODE[m[2].replace(/\s+/g, '').toLowerCase()]
   const lag = lagDigit(m[3])
-  // bare station name still fuzzy-matches; never the raw run
+  // bare station still fuzzy-matches
   if (body && lag) return `${body}-L${lag} ${station}`
   return station || dest
 }
@@ -215,7 +208,7 @@ function snapBoxSize(n: number): number | undefined {
   return best
 }
 
-// panel is two columns and ocr sometimes reads across them; rebuild by splitting at the emptiest band
+// ocr reads across the two columns
 export function reorderColumns(words: OcrWord[]): string | null {
   if (words.length < 6) return null
   const maxX = Math.max(...words.map((w) => w.x1))
@@ -263,9 +256,9 @@ export function parseOcrText(rawText: string): ParsedOcr {
     const commodity = cleanFragment(commodityRaw)
     const destination = normalizeDestination(trimDestinationTail(cleanFragment(destinationRaw)))
     if (!commodity || !destination || !Number.isFinite(scuAmount) || scuAmount < (allowZero ? 0 : 1)) return
-    // a real destination never spans another to/from or carries flavor words
+    // real destinations never span to/from
     if (/\b(?:to|from)\b/i.test(destination) || DEST_PROSE.test(destination)) return
-    // same for commodities (longest real name is 5 words); column-interleaved prose fails all three
+    // longest real commodity is 5 words
     if (/\b(?:to|from)\b/i.test(commodity) || DEST_PROSE.test(commodity) || commodity.split(/\s+/).length > 5) return
     const key = `${commodity.toLowerCase()}|${destination.toLowerCase()}`
     if (seen.has(key)) return
@@ -273,12 +266,11 @@ export function parseOcrText(rawText: string): ParsedOcr {
     found.push({ commodity, scuAmount, destination })
   }
 
-  // panel format: "<dest>: <n>/<total> SCU", commodity on the line before
+  // "<dest>: <n>/<total> SCU" panel lines
   const lines = text.split('\n').map((l) => l.trim())
   for (let i = 0; i < lines.length; i++) {
     const m = RE_PANEL_LINE.exec(lines[i])
     if (!m) continue
-    // nearest commodity line above
     let commodity = ''
     for (let j = i - 1; j >= 0 && j >= i - 3; j--) {
       if (lines[j] && !RE_NOISE_LINE.test(lines[j])) {
@@ -289,7 +281,7 @@ export function parseOcrText(rawText: string): ParsedOcr {
     if (commodity) add(commodity, parseInt(m[2], 10), m[1])
   }
 
-  // re-break before each keyword so a wrapped destination isn't cut at the newline
+  // wrapped destinations span the newline
   const inlineText = text
     .replace(/\n+/g, ' ')
     .replace(/\s{2,}/g, ' ')
@@ -302,12 +294,11 @@ export function parseOcrText(rawText: string): ParsedOcr {
   collect(RE_DELIVER_TO, 1, 2, 3)
   collect(RE_DELIVERED_TO, 1, 2, 3)
   collect(RE_GENERIC, 1, 2, 3)
-  // last, so a real count wins the dedupe slot
+  // last so real counts win dedupe
   RE_DELIVER_NOAMT.lastIndex = 0
   let nm: RegExpExecArray | null
   while ((nm = RE_DELIVER_NOAMT.exec(inlineText)) !== null) add(nm[1], 0, nm[2], true)
 
-  // group pickups by commodity; inlineText already breaks before each "Collect"
   const pickupsByCommodity = new Map<string, string[]>()
   RE_COLLECT.lastIndex = 0
   let pm: RegExpExecArray | null
@@ -317,11 +308,11 @@ export function parseOcrText(rawText: string): ParsedOcr {
     if (!commodity || !pickup) continue
     const key = commodity.toLowerCase()
     const arr = pickupsByCommodity.get(key) ?? []
-    // repeats stay: a duplicated name is how the screen papers over a broken pickup slot
+    // dup names mark a broken pickup slot
     arr.push(pickup)
     pickupsByCommodity.set(key, arr)
   }
-  // multi-drop prints one line per objective; a lone objective keeps all, dups are the tell
+  // multi-drop prints one line per objective
   for (const [key, lines] of pickupsByCommodity) {
     if (!lines.length) continue
     const objs = found.filter((o) => o.commodity.toLowerCase() === key)
@@ -335,12 +326,12 @@ export function parseOcrText(rawText: string): ParsedOcr {
       for (const o of objs) o.pickups = lines
     }
   }
-  // ocr can drop a collect line; if every read pickup is one place, the misses share it
+  // ocr can drop a collect line
   const allPickups = [...pickupsByCommodity.values()].flat()
   if (allPickups.length && allPickups.every((p) => p.toLowerCase() === allPickups[0].toLowerCase())) {
     for (const o of found) if (!o.pickups?.length) o.pickups = [allPickups[0]]
   }
-  // details-panel list beats the collect lines; dups and placeholders kept, they are the clues
+  // details list beats collect lines
   const list = RE_PICKUP_LIST.exec(inlineText)
   if (list) {
     const entries = list[1]
@@ -348,7 +339,7 @@ export function parseOcrText(rawText: string): ParsedOcr {
       .slice(1)
       .map((s) => normalizeDestination(trimDestinationTail(cleanFragment(cutSentence(s)))))
       .filter((s) => s.length >= 3 && !DEST_PROSE.test(s))
-    // a half-read list must not shrink a fuller collect-line set
+    // half-read list can't shrink the set
     if (entries.length) {
       for (const o of found) if (entries.length >= (o.pickups?.length ?? 0)) o.pickups = entries
     }
@@ -366,11 +357,10 @@ export function parseOcrText(rawText: string): ParsedOcr {
   return { objectives: found, maxBoxSize, reward: parseReward(text) }
 }
 
-// gate names exist once per system pair ("Stanton Gateway (Nyx)" / "(Pyro)"); the screen never
-// prints the tag, so a bare match can land in the wrong system. prefer the destination's system
+// screen omits the gateway's system tag
 function preferSameSystem(p: MatchResult, destName: string | null, locations: Location[]): MatchResult {
   if (!p.match || !destName) return p
-  // a read that spelled the tag is trusted as-is
+  // spelled-out tag is trusted
   if (p.input.includes('(')) return p
   const dest = locations.find((l) => l.name === destName)
   if (!dest?.system) return p
@@ -382,12 +372,12 @@ function preferSameSystem(p: MatchResult, destName: string | null, locations: Lo
   return sibling && sibling.name !== p.match ? { ...p, match: sibling.name } : p
 }
 
-// trailing "on <body>", captured so operator+body picks the facility
+// operator+body picks the facility
 const ON_BODY = /\bon\s+(?:the\s+)?([A-Za-z][A-Za-z0-9 ]*?)\s*$/i
-// operator brand from "the <Company>, Inc. outpost ..."
+// from "the <Company>, Inc. outpost"
 const OP_HEAD = /^(?:the\s+)?(.+?)(?:[,.]?\s*(?:inc|corp|ltd|co)\b|\s+outpost\b|[,.]|$)/i
 
-// structural words shared across names; never used as an anchor
+// shared across names, useless as anchors
 const ANCHOR_STOP = new Set([
   'station', 'outpost', 'depot', 'harbor', 'harbour', 'hub', 'gateway', 'complex',
   'platform', 'plant', 'refinery', 'processing', 'workcenter', 'center', 'centre',
@@ -411,7 +401,7 @@ interface AnchorIndex {
 }
 let anchorCache: { locs: Location[]; idx: AnchorIndex } | null = null
 
-// token/pair -> location, only when unique to one
+// only words unique to one location
 function anchorIndex(locations: Location[]): AnchorIndex {
   if (anchorCache && anchorCache.locs === locations) return anchorCache.idx
   const uni = new Map<string, Set<string>>()
@@ -436,7 +426,7 @@ function anchorIndex(locations: Location[]): AnchorIndex {
   return idx
 }
 
-// pin by a distinctive word, bigrams first then tokens; fuzzy only for long tokens, null => defer
+// null means defer
 function anchorMatch(input: string, locations: Location[]): { name: string; score: number } | null {
   const idx = anchorIndex(locations)
   const toks = anchorTokens(input)
@@ -459,7 +449,6 @@ function anchorMatch(input: string, locations: Location[]): { name: string; scor
   return best
 }
 
-/** resolve a string to a known location; falls back to operator+body */
 export function resolveLocation(raw: string, locations: Location[]): MatchResult {
   const names = locations.map((l) => l.name)
   const input = raw.trim()
@@ -467,7 +456,7 @@ export function resolveLocation(raw: string, locations: Location[]): MatchResult
   const bodyHint = bm ? bm[1].trim() : ''
   const core = bm ? input.slice(0, bm.index).trim() : input
 
-  // prefer operator+body; a loose name match can latch onto a facility named after the operator
+  // loose names latch onto operator-named facilities
   if (bodyHint) {
     const onBody = locations.filter((l) => l.body && similarity(l.body, bodyHint) >= 0.8)
     if (onBody.length) {
@@ -485,7 +474,7 @@ export function resolveLocation(raw: string, locations: Location[]): MatchResult
             suggestions: onBody.slice(0, 5).map((l) => l.name)
           }
       }
-      // no operator to choose by: name match limited to that body
+      // no operator, match within the body
       const inBody = bestMatch(core, onBody.map((l) => l.name))
       if (inBody.match) return { ...inBody, input }
       if (onBody.length === 1)
@@ -493,7 +482,7 @@ export function resolveLocation(raw: string, locations: Location[]): MatchResult
       // ambiguous, let the user pick
       return { input, match: null, score: 0, suggestions: onBody.slice(0, 5).map((l) => l.name) }
     }
-    // body not in our data: plain name match, else don't guess
+    // unknown body, plain name match only
     const direct = bestMatch(core, names)
     if (direct.match) return { ...direct, input }
     return { input, match: null, score: 0, suggestions: bestMatch(input, names).suggestions }
@@ -509,13 +498,12 @@ export function resolveLocation(raw: string, locations: Location[]): MatchResult
     }
   }
 
-  // no body qualifier: anchor on a distinctive word, else whole-string fuzzy
   const anchor = anchorMatch(input, locations)
   if (anchor) return { input, match: anchor.name, score: anchor.score, suggestions: [anchor.name] }
   return bestMatch(input, names)
 }
 
-// untagged matches vote the contract system; unspelled off-system tags swap to their sibling
+// untagged reads vote the contract system
 function preferContractSystem(objs: OcrObjective[], locations: Location[]): OcrObjective[] {
   const sysOf = (name: string | null | undefined): string | undefined =>
     name ? locations.find((l) => l.name === name)?.system : undefined
@@ -540,14 +528,14 @@ function preferContractSystem(objs: OcrObjective[], locations: Location[]): OcrO
     if (!m.match || !/\([^)]*\)\s*$/.test(m.match)) return m
     if (sysOf(m.match) === system) return m
     const base = m.match.replace(/\s*\([^)]*\)\s*$/, '').toLowerCase()
-    // paired gateways differ only by tag, trust the contract
+    // paired gateways differ only by tag
     const sibling = locations.find((l) => l.system === system && l.name.toLowerCase().startsWith(base + ' ('))
     return sibling ? { ...m, match: sibling.name } : m
   }
   return objs.map((o) => ({ ...o, destination: fix(o.destination), pickups: o.pickups?.map(fix) }))
 }
 
-// the panel scrolls, so hand-added rows may label lines the capture never saw
+// panel scrolls past what capture saw
 export function rowsOutsideRead(
   rows: Array<{ scuAmount: number; commodity: string; destination: string; fromRead?: boolean }>,
   reads: OcrObjective[]
@@ -565,14 +553,13 @@ export function rowsOutsideRead(
     free.splice(i, 1)
     return true
   }
-  // read-seeded rows consume their reads first so a hand-added twin can't claim one
+  // hand-added twins can't steal a read
   for (const r of rows) if (r.fromRead) claim(r)
   let outside = 0
   for (const r of rows) if (!r.fromRead && !claim(r)) outside++
   return outside
 }
 
-/** fuzzy-match parsed objectives against the uex lists */
 export function matchObjectives(
   raw: RawObjective[],
   commodities: Commodity[],

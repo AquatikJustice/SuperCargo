@@ -27,7 +27,6 @@ export function seedOcrModelIfNeeded(): void {
     try {
       seeded = JSON.parse(fs.readFileSync(stampPath, 'utf8')).sig
     } catch {
-      // first run
     }
     if (seeded === sig && FILES.every((f) => fs.existsSync(path.join(dst, f)))) return
 

@@ -1,4 +1,4 @@
-// autoUpdater needs app ready, touch only after whenReady
+// autoUpdater needs app ready first
 
 import electronUpdater, { type AppUpdater } from 'electron-updater'
 import { app, type BrowserWindow } from 'electron'
@@ -41,7 +41,7 @@ export function initUpdater(getWindow: () => BrowserWindow | null): void {
 }
 
 export async function checkForUpdates(): Promise<void> {
-  // prerelease builds don't follow the public feed
+  // prereleases skip the public feed
   if (app.getVersion().includes('-')) return
   try {
     await updater().checkForUpdates()

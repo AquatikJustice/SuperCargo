@@ -1,5 +1,3 @@
--- crew mode, one row per live crew
-
 create table if not exists public.crew_sessions (
   code text primary key,
   rev integer not null default 0,
@@ -25,7 +23,7 @@ alter publication supabase_realtime add table public.crew_sessions;
 -- force-quit leaders leave rows behind
 delete from public.crew_sessions where updated_at < now() - interval '24 hours';
 
--- 0.9 crews only, closed by retire-0.9.sql; until then no spare rights, capped starts, swept rows
+-- 0.9 crews, closed by retire-0.9.sql
 revoke truncate, references, trigger on public.crew_sessions from anon, authenticated;
 
 drop policy if exists crew_sessions_cap on public.crew_sessions;

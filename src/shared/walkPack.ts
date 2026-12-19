@@ -1,30 +1,23 @@
-// loading-walk packer: tight per-destination sections, biggest box anchors the floor, front to back
-// rests only on its own destination's cargo, never on cargo that boards later
-// own module, separate from packer.ts's exit-face helpers
-
 import type { CargoGrid } from './cargoGrids'
 import { BOX_DIMS } from './boxGeometry'
 import type { LoadEvent, Placement, PackBox } from './packer'
 import type { LoadSnap } from './loadout'
 
-const FIXTURE = -2 // owns crate cells; cargo never stacks on it
+const FIXTURE = -2 // crates, nothing stacks on them
 
 interface Bay {
   grid: CargoGrid
   occ: Uint8Array
   owner: Int16Array
-  /** which stop owns each depth slice; a slice holds one destination only. */
   slice: Int16Array
-  /** scu of the box occupying each cell, so a box can seek a strictly bigger one to sit on. */
   size: Int16Array
-  /** stacks hug the high-x wall and build toward the low-x aisle. */
   wallHigh: boolean
   used: number
 }
 
 const idx = (g: CargoGrid, x: number, y: number, z: number): number => x + z * g.w + y * (g.w * g.l)
 
-// which x side is the wall to build off; aisle marks the open side, hug the opposite, default low-x
+// hug the wall, not the aisle
 function wallHigh(grid: CargoGrid): boolean {
   const f = grid.faces
   if (!f) return false
@@ -39,12 +32,12 @@ function makeBay(grid: CargoGrid): Bay {
 function canPlace(s: Bay, x: number, y: number, z: number, fw: number, fl: number, fh: number, stop: number): boolean {
   const g = s.grid
   if (x + fw > g.w || z + fl > g.l || y + fh > g.h) return false
-  // a depth slice belongs to one destination, so stops never share a footprint
+  // one destination per depth slice
   for (let dz = 0; dz < fl; dz++) if (s.slice[z + dz] !== -1 && s.slice[z + dz] !== stop) return false
   for (let dy = 0; dy < fh; dy++)
     for (let dz = 0; dz < fl; dz++)
       for (let dx = 0; dx < fw; dx++) if (s.occ[idx(g, x + dx, y + dy, z + dz)]) return false
-  // floor, or resting fully on this stop's own cargo
+  // no float, no peel
   if (y > 0) {
     for (let dz = 0; dz < fl; dz++)
       for (let dx = 0; dx < fw; dx++) {
@@ -66,14 +59,14 @@ function fill(s: Bay, p: Placement, owner: number): void {
         s.owner[i] = owner
         s.size[i] = p.box.size
       }
-  // crates sit in a slice without owning it, so cargo can pack beside them
+  // crates don't claim slices
   if (owner >= 0) for (let dz = 0; dz < p.l; dz++) if (p.z + dz < g.l) s.slice[p.z + dz] = owner
   s.used += p.w * p.l * p.h
 }
 
 type Spot = { x: number; y: number; z: number; fw: number; fl: number }
 
-// first fit for one orientation: z (front), then x (wall toward aisle), then y, so columns stack before moving across
+// columns stack before moving across
 function firstFit(s: Bay, fw: number, fl: number, h: number, minZ: number, stop: number): Spot | null {
   const g = s.grid
   for (let z = Math.max(0, minZ); z + fl <= g.l; z++)
@@ -84,7 +77,7 @@ function firstFit(s: Bay, fw: number, fl: number, h: number, minZ: number, stop:
   return null
 }
 
-// every cell under this footprint must be a strictly bigger box, never towers on its own size
+// no towers of same-size boxes
 function supportBigger(s: Bay, x: number, y: number, z: number, fw: number, fl: number, mySize: number): boolean {
   const g = s.grid
   for (let dz = 0; dz < fl; dz++)
@@ -92,7 +85,7 @@ function supportBigger(s: Bay, x: number, y: number, z: number, fw: number, fl: 
   return true
 }
 
-// fill lowest gaps across the block on bigger boxes first, keeps tops flat for a later merge to slide onto
+// lowest layer first keeps tops flat
 function firstFitOnTop(s: Bay, fw: number, fl: number, h: number, minZ: number, stop: number, maxZ: number, mySize: number): Spot | null {
   const g = s.grid
   const lim = Math.min(g.l, maxZ)
@@ -105,7 +98,6 @@ function firstFitOnTop(s: Bay, fw: number, fl: number, h: number, minZ: number, 
   return null
 }
 
-// same scan, no deeper than maxZ, so a filler stays inside the block already built
 function firstFitBounded(s: Bay, fw: number, fl: number, h: number, minZ: number, stop: number, maxZ: number): Spot | null {
   const g = s.grid
   const lim = Math.min(g.l, maxZ)
@@ -117,7 +109,7 @@ function firstFitBounded(s: Bay, fw: number, fl: number, h: number, minZ: number
   return null
 }
 
-// is the wall side beside this deep box solid floor to ceiling? false if it's flush against the wall
+// wall side packed floor to ceiling
 function aisleFlush(s: Bay, spot: { x: number; z: number; fw: number; fl: number }, stop: number): boolean {
   const g = s.grid
   const from = s.wallHigh ? spot.x + spot.fw : 0
@@ -132,7 +124,7 @@ function aisleFlush(s: Bay, spot: { x: number; z: number; fw: number; fl: number
   return true
 }
 
-// wall side packs solid (turned, stacked tall) to full depth before the aisle fills; squares never turn
+// wall side fills before the aisle
 function findSpot(
   s: Bay,
   w: number,
@@ -146,10 +138,9 @@ function findSpot(
   let blockZ = 0
   for (let z = 0; z < g.l; z++) if (s.slice[z] === stop) blockZ = z + 1
 
-  // ride a strictly bigger box, filling its surface flat, before taking floor
   const onTop = firstFitOnTop(s, w, l, h, minZ, stop, blockZ > 0 ? blockZ : g.l, size)
   if (onTop) return { ...onTop, rotated: false }
-  // a small filler stays inside the block rather than opening fresh floor
+  // small fillers don't open fresh floor
   if (w * l <= 4 && blockZ > 0) {
     const inside = firstFitBounded(s, w, l, h, minZ, stop, blockZ)
     if (inside) return { ...inside, rotated: false }
@@ -157,8 +148,8 @@ function findSpot(
 
   if (w === l) { const sq = firstFit(s, w, l, h, minZ, stop); return sq ? { ...sq, rotated: false } : null }
 
-  const flat = firstFit(s, l, w, h, minZ, stop)   // turned across the bay: wide, shallow
-  const narrow = firstFit(s, w, l, h, minZ, stop) // long into the bay: deep
+  const flat = firstFit(s, l, w, h, minZ, stop)
+  const narrow = firstFit(s, w, l, h, minZ, stop)
   if (narrow && aisleFlush(s, narrow, stop)) return { ...narrow, rotated: false }
   if (flat) return { ...flat, rotated: true }
   return narrow ? { ...narrow, rotated: false } : null
@@ -170,7 +161,6 @@ export interface RunOpts {
   fixtures?: ReadonlyMap<string, Placement>
 }
 
-// one packing pass: each destination its own front-to-back section, biggest box anchors floor, all aboard at once
 export function packRun(grids: CargoGrid[], boxes: PackBox[], opts: RunOpts = {}): { homes: Map<string, Placement>; unplaced: PackBox[] } {
   const gap = opts.gap ?? 0
   const bays = grids.filter((g) => g.autoLoad !== false).map(makeBay)
@@ -181,7 +171,7 @@ export function packRun(grids: CargoGrid[], boxes: PackBox[], opts: RunOpts = {}
   const giOf = (gridId: string): number => bays.findIndex((b) => b.grid.id === gridId)
   const homes = new Map<string, Placement>()
 
-  // seat locked boxes first and claim their slices, so packed cargo lands clear regardless of destination
+  // pins claim their slices first
   const pinnedIds = new Set<string>()
   if (opts.pins)
     for (const [id, p] of opts.pins) {
@@ -209,7 +199,7 @@ export function packRun(grids: CargoGrid[], boxes: PackBox[], opts: RunOpts = {}
     }
 
     for (const box of stopBoxes) {
-      // a locked box is already seated; fold its depth into this block
+      // already seated, just extend the block
       if (pinnedIds.has(box.id)) {
         const p = homes.get(box.id)!
         reach(giOf(p.gridId), p.z + p.l)
@@ -248,7 +238,7 @@ export interface WalkOpts {
   gap?: number
 }
 
-// per-step snapshots: repack only what's aboard, earlier delivery frees room for a later pickup
+// drops free room for later pickups
 export function walkPack(grids: CargoGrid[], events: LoadEvent[], opts: WalkOpts = {}): { snaps: LoadSnap[]; concessions: never[] } {
   const loose = opts.loose ?? new Set<string>()
   const boxOf = new Map<string, PackBox>()

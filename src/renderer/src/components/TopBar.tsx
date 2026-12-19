@@ -42,7 +42,6 @@ export default function TopBar(): React.ReactElement {
   const appVersion = useStore((s) => s.appVersion)
   const reviewCount = useStore((s) => s.scanQueue.length)
   const openScanReview = useStore((s) => s.openScanReview)
-  // below the window min width, collapse to the icon-only bar
   const narrow = useNarrow(960)
 
   return (
@@ -59,7 +58,7 @@ export default function TopBar(): React.ReactElement {
         gap: 12
       }}
     >
-      {/* no overflow:hidden here or it clips the ship/run dropdowns */}
+      {/* overflow:hidden clips the dropdowns */}
       <div style={{ display: 'flex', alignItems: 'center', flex: '1 1 auto', minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 11, flex: 'none' }}>
           <Logo />
@@ -163,7 +162,7 @@ function CrewControl({ narrow }: { narrow: boolean }): React.ReactElement {
     setTimeout(() => setCopied(false), 1400)
   }
 
-  // name is sent on join, save it first
+  // join sends the name, save first
   const saveName = async (): Promise<void> => {
     if (name.trim() !== (settings.crewName ?? '')) await updateSettings({ crewName: name.trim() })
   }
@@ -545,7 +544,7 @@ function ShipPicker({ narrow }: { narrow?: boolean }): React.ReactElement {
   const activeNeedsGrid = needsGrid(shipName)
   const ship = ships.find((s) => s.name === shipName)
   const modules = ship?.modules ?? []
-  // nothing fitted until the player says so
+  // player fits modules, never assumed
   const installed = installedModules[shipName] ?? []
   const scu = shipCapacity(ship, installed)
 
@@ -619,7 +618,7 @@ function ShipPicker({ narrow }: { narrow?: boolean }): React.ReactElement {
             zIndex: 70
           }}
         >
-          {/* narrow keeps them here; wide shows inline pills instead */}
+          {/* wide shows inline pills instead */}
           {narrow && modules.length > 0 && (
             <div style={{ marginBottom: 14, borderBottom: `1px solid ${C.lineStrong}`, paddingBottom: 12 }}>
               <div style={{ ...labelStyle, fontSize: 10, marginBottom: 9 }}>CARGO MODULES FITTED</div>

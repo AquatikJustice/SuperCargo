@@ -1,4 +1,4 @@
-# tester build, installs next to the release
+# tester build, installs beside release
 extends: electron-builder.yml
 appId: space.supercargo.beta
 productName: SuperCargo Beta

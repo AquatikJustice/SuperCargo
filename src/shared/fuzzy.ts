@@ -1,5 +1,3 @@
-// fuzzy match against known names
-
 import type { MatchResult } from './types'
 
 export function normalize(s: string): string {
@@ -11,7 +9,6 @@ export function normalize(s: string): string {
     .trim()
 }
 
-// look-alikes; same-group swaps cost less
 const CONFUSABLE_GROUPS = ['il1|', 'o0', 's5']
 const confusableGroup = new Map<string, number>()
 CONFUSABLE_GROUPS.forEach((g, i) => {
@@ -58,7 +55,7 @@ export function similarity(a: string, b: string): number {
   const longest = Math.max(na.length, nb.length)
   let score = 1 - dist / longest
 
-  // tiny fragments don't count ("lon" is in "Long Forest")
+  // "lon" is in "Long Forest"
   if (Math.min(na.length, nb.length) >= 4 && (na.includes(nb) || nb.includes(na))) {
     score = Math.max(score, 0.85)
   }
@@ -66,9 +63,7 @@ export function similarity(a: string, b: string): number {
 }
 
 export interface MatchOptions {
-  /** default 0.62 */
   threshold?: number
-  /** default 5 */
   limit?: number
 }
 

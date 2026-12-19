@@ -1,6 +1,3 @@
-// Rebuilds the bundled UEX data in data/uex (needs a UEX token).
-// npm run gen:uex
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -48,7 +45,7 @@ async function fetchData(endpoint, token) {
   return json.data
 }
 
-// scunpacked: starmap for coords, trade_locations for the stops UEX misses
+// scunpacked fills coords + stops UEX misses
 const RAW = 'https://raw.githubusercontent.com/StarCitizenWiki/scunpacked-data/master'
 const STARMAP_URL = `${RAW}/starmap_positions.json`
 const TRADE_URL = `${RAW}/trade_locations.json`
@@ -56,7 +53,7 @@ const TRADE_URL = `${RAW}/trade_locations.json`
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '')
 const stripCode = (s) => s.replace(/^[A-Z]{2,4}-[A-Z0-9]{1,4}\s+/, '')
 
-// keep hand-added ships until UEX lists them
+// dropped once UEX lists them
 function keepHandAdded(fresh) {
   const prev = path.join(OUT_DIR, 'ships.json')
   if (!fs.existsSync(prev)) return fresh
@@ -67,7 +64,6 @@ function keepHandAdded(fresh) {
   return [...fresh, ...kept].sort((a, b) => a.name.localeCompare(b.name))
 }
 
-// keep hand-written aliases and commodities
 function keepAuthored(file, fresh) {
   const prev = path.join(OUT_DIR, `${file}.json`)
   if (!fs.existsSync(prev)) return fresh
@@ -99,7 +95,6 @@ async function fetchStarmap() {
   return { byName, entities }
 }
 
-// body code to display name, per system
 const STANTON_BODIES = {
   '1': 'Hurston', '1a': 'Arial', '1b': 'Aberdeen', '1c': 'Magda', '1d': 'Ita',
   '2': 'Crusader', '2a': 'Cellin', '2b': 'Daymar', '2c': 'Yela',
@@ -110,7 +105,6 @@ const PYRO_BODIES = {
   '1': 'Pyro I', '2': 'Pyro II', '3': 'Pyro III', '4': 'Pyro IV', '5': 'Pyro V', '6': 'Pyro VI',
   '3a': 'Bloom', '5a': 'Ignis', '5b': 'Vatra', '5c': 'Adir', '5d': 'Fairo', '5e': 'Fuego'
 }
-// facility-type words, not operator brands
 const NON_OPERATOR = /^(Col|Colonial|Mining|MiningFacility|IndyMining|IndyFarmer|Abandoned|Aban|Admin|EMShelter|DrugLab|Stash|Derelict)$/i
 
 function classInfo(className) {
@@ -141,7 +135,6 @@ function classInfo(className) {
   return { operator, body }
 }
 
-// interior rooms, not haulable stops
 const INTERIOR_ROOM = new Set([
   'lobby', 'inventory center', 'security checkpoint', 'shipping area', 'storehouse',
   'on-call area', 'staging point', 'security compound', 'exterior zone 2',
@@ -150,7 +143,7 @@ const INTERIOR_ROOM = new Set([
 const SHIP_CLASS = /^(DRAK|MISC|RSI|AEGS|ANVL|ORIG|CRUS|BANU|GRIN|XIAN|XNAA|ARGO|GAMA|VNCL|KRIG|ESPR|TMBL)_/i
 const DC_SUBZONE = /^DC_\w+_.+_(Lobby|Warehouse|Cargo\w*|Int|Transition|Security\w*|Refinery\w*|Shipping\w*|Storage|FOB|SideRoad|CombinedMarkupWing|CargoShop|Storehouse|Markup\w*)$/i
 
-// hand-reviewed removals: rooms, dupes, templates, non-freight stops
+// hand-reviewed, non-freight or dupes
 const DENYLIST = new Set(
   `"The Orphanage"
 Abandoned Section
@@ -240,7 +233,7 @@ the refinery inside Orbituary above Pyro III
 the refinery inside Ruin Station above Pyro VI`.split('\n')
 )
 
-// real haulable facility (gateways added separately)
+// gateways get added separately
 function isHaulableFacility(t) {
   const name = String(t.DisplayName || '').trim()
   const cn = String(t.ClassName || '')
@@ -252,7 +245,6 @@ function isHaulableFacility(t) {
   return true
 }
 
-// gateway stations keyed by name + system; coords from the starmap when present
 function buildGateways(trade, entities) {
   const byKey = new Map()
   for (const e of entities) {
@@ -268,7 +260,7 @@ function buildGateways(trade, entities) {
     if (!byKey.has(key)) byKey.set(key, { name, system })
   }
   return [...byKey.values()].map((g) => ({
-    // "Nyx Gateway" exists in two systems, so qualify it
+    // "Nyx Gateway" is in two systems
     name: `${g.name} (${g.system.charAt(0).toUpperCase()}${g.system.slice(1)})`,
     code: '',
     maxContainerSize: 0,
@@ -279,7 +271,7 @@ function buildGateways(trade, entities) {
   }))
 }
 
-// spaceports have no starmap entity; they borrow their city's coords
+// spaceports have no starmap entity
 const SPACEPORT_CITY = {
   rikermemorialspaceport: 'Area18',
   teasaspaceport: 'Lorville',
@@ -288,10 +280,9 @@ const SPACEPORT_CITY = {
   augustdunlowspaceport: 'Orison'
 }
 
-// UEX terminals + game-file facilities + gateways, coords from the starmap
 function buildLocations(locations, starmap, trade) {
   const { byName, entities } = starmap
-  // shortest ClassName per name is the top-level facility
+  // shortest ClassName is the top-level facility
   const classByName = new Map()
   for (const t of trade) {
     const nm = norm(t.DisplayName)
@@ -309,7 +300,7 @@ function buildLocations(locations, starmap, trade) {
     }
   }
   const attachCoords = (l) => {
-    // the starmap calls Checkmate Station plain "Checkmate"
+    // starmap calls Checkmate Station plain "Checkmate"
     const e = byName.get(norm(l.name)) || byName.get(norm(stripCode(l.name))) || byName.get(norm(l.name.replace(/ Station$/, '')))
     if (e) {
       l.x = e.x
@@ -319,7 +310,7 @@ function buildLocations(locations, starmap, trade) {
     }
   }
 
-  // drop UEX gateways (re-added from starmap) and the curated removals
+  // gateways get re-added from the starmap
   const out = locations.filter((l) => !/ Gateway$/.test(l.name) && !DENYLIST.has(l.name))
   for (const l of out) {
     attachCoords(l)
@@ -365,7 +356,6 @@ function buildLocations(locations, starmap, trade) {
     out.push(l)
   }
 
-  // spaceports inherit their city's coords
   const byNorm = new Map(out.map((l) => [norm(l.name), l]))
   for (const l of out) {
     if (typeof l.x === 'number') continue
@@ -416,14 +406,13 @@ async function main() {
         `  locations: ${data.length} total, ${built.located} with coords, +${built.added} game-file facilities, +${built.gateways} gateways`
       )
     }
-    // no timestamp, so reruns only diff on real changes
+    // no timestamp, reruns only diff real changes
     const doc = { source, [s.key]: data }
     const json = JSON.stringify(doc, null, 2) + '\n'
     fs.writeFileSync(path.join(OUT_DIR, `${s.file}.json`), json)
     hashes[s.file] = crypto.createHash('sha256').update(json).digest('hex')
     console.log(`  ${s.file}.json  ${data.length} entries`)
   }
-  // keep the authored grid-faces hash in the manifest
   try {
     const gfPath = path.join(OUT_DIR, 'grid-faces.json')
     if (fs.existsSync(gfPath)) {

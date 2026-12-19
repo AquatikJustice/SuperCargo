@@ -43,11 +43,9 @@ export default function ContractsPage(): React.ReactElement {
   const locations = useStore((s) => s.locations)
   const commodities = useStore((s) => s.commodities)
   const canEdit = useCanEdit()
-  // hide until ocr capture resolves
   const history = useStore((s) => s.history)
   const derived = useMemo(() => deriveContracts(contracts.filter((c) => !c.pendingOcr)), [contracts])
   const locationNames = useMemo(() => locations.map((l) => l.name), [locations])
-  // every contractor the app has seen, live or archived
   const contractorNames = useMemo(() => {
     const s = new Set<string>()
     for (const c of contracts) {
@@ -73,7 +71,6 @@ export default function ContractsPage(): React.ReactElement {
     if (c && o) setEditBoxes({ contractId, objectiveId, commodity: o.commodity, scu: o.scuAmount, boxes: o.boxes })
   }
 
-  // ticking here covers every routed pickup visit for the objective at once
   const togglePickedUp = (contractId: string, objectiveId: string, picked: boolean): void => {
     if (picked) {
       const keys = (route?.steps ?? [])
@@ -173,7 +170,6 @@ export default function ContractsPage(): React.ReactElement {
                         </span>
                         {c.blueprint && <BlueprintBadge />}
                         {c.sharedWithMe && !c.sharerLeft ? (
-                          // sharer gone = plain contract, the tag goes with them
                           <ShareBadge
                             label="SHARED WITH YOU"
                             title={canEdit ? 'Click if the sharer abandoned or left while the app missed it; the tag drops and the reward stops splitting.' : undefined}
@@ -290,7 +286,6 @@ export default function ContractsPage(): React.ReactElement {
                     {c.objectives.map((o) => {
                       const ti = o.turnedInScu
                       const isTurnedIn = ti !== undefined
-                      // dim until picked up, lit while aboard, then color tracks turn-in fullness
                       const tiColor = ti === undefined ? (o.pickedUp ? C.amber : C.dim) : ti >= o.scu ? C.green : ti <= 0 ? C.red : C.amber
                       return (
                         <div key={o.objectiveId} style={{ display: 'grid', gridTemplateColumns: OBJ_COLS, gap: 18, alignItems: 'center', padding: '9px 0', borderBottom: `1px solid ${C.lineSoft}` }}>
@@ -391,7 +386,7 @@ export default function ContractsPage(): React.ReactElement {
                           <ActionBtn label="RESCAN" color={C.acc} onClick={() => rescanContract(c.id)} />
                         )}
                         {c.dataSource === 'manual' ? (
-                          // no mission id on a hand-added contract, so it can't auto-file (#21)
+                          // no mission id, can't auto-file (#21)
                           <>
                             <Btn
                               onClick={() => {

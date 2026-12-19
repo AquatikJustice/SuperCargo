@@ -1,15 +1,3 @@
-// Generate the app icon set from resources/icon.svg (the cargo-stack logo).
-//
-//   node scripts/gen-icon.mjs
-//
-// Emits:
-//   resources/icon.png   (512, used as the BrowserWindow/taskbar icon via ?asset)
-//   build/icon.png       (512, electron-builder source)
-//   build/icon.ico       (multi-size Windows icon: 16..256, PNG-compressed)
-//
-// Re-rasterizes the SVG at every size (sharper small icons than downscaling one
-// big raster). Uses @napi-rs/canvas, already a devDependency.
-
 import { loadImage, createCanvas } from '@napi-rs/canvas'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -26,26 +14,25 @@ async function renderPng(size) {
   return canvas.toBuffer('image/png')
 }
 
-/** Pack PNG buffers into a Vista+ ICO file (each entry stored as a PNG). */
 function buildIco(entries) {
   const count = entries.length
   const header = Buffer.alloc(6)
-  header.writeUInt16LE(0, 0) // reserved
-  header.writeUInt16LE(1, 2) // type: icon
+  header.writeUInt16LE(0, 0)
+  header.writeUInt16LE(1, 2)
   header.writeUInt16LE(count, 4)
 
   const dir = Buffer.alloc(16 * count)
   let offset = 6 + 16 * count
   entries.forEach((e, i) => {
     const b = i * 16
-    dir.writeUInt8(e.size >= 256 ? 0 : e.size, b + 0) // width (0 = 256)
-    dir.writeUInt8(e.size >= 256 ? 0 : e.size, b + 1) // height
-    dir.writeUInt8(0, b + 2) // palette
-    dir.writeUInt8(0, b + 3) // reserved
-    dir.writeUInt16LE(1, b + 4) // color planes
-    dir.writeUInt16LE(32, b + 6) // bits per pixel
-    dir.writeUInt32LE(e.png.length, b + 8) // bytes in resource
-    dir.writeUInt32LE(offset, b + 12) // offset
+    dir.writeUInt8(e.size >= 256 ? 0 : e.size, b + 0) // 0 means 256
+    dir.writeUInt8(e.size >= 256 ? 0 : e.size, b + 1)
+    dir.writeUInt8(0, b + 2)
+    dir.writeUInt8(0, b + 3)
+    dir.writeUInt16LE(1, b + 4)
+    dir.writeUInt16LE(32, b + 6)
+    dir.writeUInt32LE(e.png.length, b + 8)
+    dir.writeUInt32LE(offset, b + 12)
     offset += e.png.length
   })
 
@@ -61,6 +48,7 @@ fs.writeFileSync(path.join(root, 'resources/icon.png'), big)
 fs.writeFileSync(path.join(root, 'build/icon.png'), big)
 
 const entries = []
+// per-size render, sharper than downscaling
 for (const size of ICO_SIZES) entries.push({ size, png: await renderPng(size) })
 fs.writeFileSync(path.join(root, 'build/icon.ico'), buildIco(entries))
 

@@ -5,7 +5,7 @@ const area = (w: OcrWord): number => (w.x1 - w.x0) * (w.y1 - w.y0)
 const inside = (a: OcrWord, b: OcrWord): number =>
   Math.max(0, overlapX(a, b)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0))
 
-// lines in one column overlap a lot
+// same-column lines overlap a lot
 const stacked = (a: OcrWord, b: OcrWord): boolean => overlapX(a, b) > 0.3 * Math.min(a.x1 - a.x0, b.x1 - b.x0)
 
 // reorderColumns can't split three columns
@@ -41,7 +41,6 @@ export function layoutLines(all: OcrWord[]): string {
   const groupOf = new Map<OcrWord, OcrWord[]>()
   for (const g of groups) for (const w of g) groupOf.set(w, g)
 
-  // right-aligned values go on their label's row
   for (const g of groups) {
     const pairs = g
       .map((w) => {

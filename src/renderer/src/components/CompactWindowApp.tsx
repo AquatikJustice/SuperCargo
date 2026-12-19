@@ -8,7 +8,7 @@ import { clock, useStopEta } from './GameBits'
 
 const WHITE = '#eaf1f7'
 const GREEN = '#8fe9b0'
-// window scales to BASE_W * overlayScale (see main/positionCompact)
+// scaled in main/positionCompact
 const BASE_W = 332
 
 export default function CompactWindowApp(): React.ReactElement {
@@ -43,7 +43,7 @@ export default function CompactWindowApp(): React.ReactElement {
     []
   )
 
-  // render the main walk (synced via manifest), not our own rebuild, or the index drifts
+  // a local rebuild drifts the index
   const mainSteps = useStore((s) => s.loadingSteps)
   const deferredObjectives = useStore((s) => s.deferredObjectives)
   const grabbedObjectives = useStore((s) => s.grabbedObjectives)
@@ -95,7 +95,6 @@ export default function CompactWindowApp(): React.ReactElement {
   const dropLines = here.filter((s) => s.kind === 'drop').flatMap((s) => s.lines)
   const loadLines = here.filter((s) => s.kind === 'load').flatMap((s) => s.lines)
   const offGrid = useMemo(() => offGridByObjective(contracts, looseBoxes), [contracts, looseBoxes])
-  // reuse the grid's per-objective stop colors
   const { color: objColor } = useMemo(() => objectiveStops(route), [route])
   const dropOffGrid = dropLines
     .map((l) => ({ commodity: l.commodity, color: objColor.get(l.objectiveId), tally: offGrid.get(l.objectiveId) }))

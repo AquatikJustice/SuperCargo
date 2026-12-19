@@ -5,7 +5,7 @@ function subscribe(cb: () => void): () => void {
   return () => window.removeEventListener('resize', cb)
 }
 
-// snapshot the bool not the width, so resize drags don't re-render
+// bool not width, avoids resize re-renders
 export function useNarrow(max = 720): boolean {
   return useSyncExternalStore(
     subscribe,

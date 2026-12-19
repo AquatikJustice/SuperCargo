@@ -48,7 +48,7 @@ function createWindow(): void {
     height: ws.height,
     x: ws.x,
     y: ws.y,
-    // below ~960 the contracts/history tables crowd and wrap; compact overlay is the skinny one
+    // tables wrap below ~960
     minWidth: 960,
     minHeight: 560,
     show: false,
@@ -97,7 +97,7 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  // dev adds vite's inline hmr; blob: is troika's label workers
+  // blob: for troika's workers, inline for vite hmr
   const script = app.isPackaged ? "script-src 'self' blob:" : "script-src 'self' 'unsafe-inline' blob:"
   session.defaultSession.webRequest.onHeadersReceived((details, done) => {
     done({
@@ -139,7 +139,7 @@ function positionCompact(): void {
   const margin = 10
   const scale = settings.overlayScale || 1
   const width = Math.round(COMPACT_W * scale)
-  // already scaled by the renderer, don't scale again
+  // renderer already scaled it
   const height = Math.max(120, Math.min(compactHeight, bounds.height - margin * 2))
   const corner = settings.overlayCorner || 'tr'
   const onLeft = corner === 'tl' || corner === 'bl'
@@ -152,7 +152,6 @@ function positionCompact(): void {
   })
 }
 
-// safe to call anytime
 function applyOverlay(): void {
   if (!compactWindow || compactWindow.isDestroyed()) return
   const width = Math.round(COMPACT_W * (settings.overlayScale || 1))
@@ -181,7 +180,7 @@ function createCompactWindow(): void {
     skipTaskbar: true,
     focusable: true,
     alwaysOnTop: true,
-    title: 'SuperCargo · Next Stop',
+    title: 'SuperCargo - Next Stop',
     icon: appIcon,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -205,7 +204,6 @@ function createCompactWindow(): void {
     compactWindow = null
     broadcast(IPC.evtCompactState, { open: false })
   })
-  // compact card via url hash
   if (process.env['ELECTRON_RENDERER_URL']) {
     compactWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#compact`)
   } else {
@@ -276,7 +274,6 @@ function pushMessages(): void {
 
 async function syncMessages(): Promise<void> {
   if (!(await refreshMessages())) return
-  // forget messages that were taken down
   const ids = publishedIds()
   const read = settings.readMessages.filter((id) => ids.includes(id))
   if (read.length !== settings.readMessages.length) {
@@ -331,7 +328,6 @@ function watchGridFacesDev(): void {
 
 let ocrBusy = false
 
-// is main window actually on the display being captured
 function captureDisplayMatches(win: BrowserWindow): boolean {
   const id = settings.ocrDisplayId
   const target = id
@@ -340,7 +336,6 @@ function captureDisplayMatches(win: BrowserWindow): boolean {
   return screen.getDisplayMatching(win.getBounds()).id === target.id
 }
 
-// hide own windows for the grab then restore; main only needs it on the captured display
 async function withWindowsHidden<T>(fn: () => Promise<T>): Promise<T> {
   const restore: Array<() => void> = []
 
@@ -361,7 +356,7 @@ async function withWindowsHidden<T>(fn: () => Promise<T>): Promise<T> {
     !mainWindow.isMinimized() &&
     captureDisplayMatches(mainWindow)
   ) {
-    // if the game had focus (auto-capture), don't yank it back; if the app did, keep it
+    // don't steal focus from the game
     const wasFocused = mainWindow.isFocused()
     mainWindow.hide()
     restore.push(() => {
@@ -381,7 +376,7 @@ async function withWindowsHidden<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-// remembers the game resolution for the usage snapshot
+// game res feeds the usage snapshot
 async function runOcrTracked(): Promise<OcrResult> {
   const result = await runOcr(settings, withWindowsHidden)
   if (result.captureRes && result.captureRes !== settings.ocrGameRes) {
@@ -391,7 +386,6 @@ async function runOcrTracked(): Promise<OcrResult> {
   return result
 }
 
-// pushed back over ipc so the renderer can merge it in
 async function runOcrAndPush(targetMissionId?: string): Promise<void> {
   if (ocrBusy) return
   // hotkey mid-wait: screen's up, snap now
@@ -430,7 +424,7 @@ let waitCapture: {
 } | null = null
 
 const WAIT_RETRY_MS = 3000
-const WAIT_DEADLINE_MS = 40000 // renderer's capture net gives up at 45s, stay under it
+const WAIT_DEADLINE_MS = 40000 // renderer gives up at 45s
 
 function stopWaitCapture(): void {
   if (!waitCapture) return
@@ -579,7 +573,7 @@ function registerIpc(): void {
     ) {
       applyOverlay()
     }
-    // opacity + scale are drawn in the overlay's own window, so push the new settings there
+    // overlay draws these itself
     if (patch.overlayOpacity !== undefined || patch.overlayScale !== undefined) {
       broadcast(IPC.evtSettings, settings, e.sender.id)
     }
@@ -662,7 +656,6 @@ function registerIpc(): void {
     compactHeight = Math.round(height)
     positionCompact()
   })
-  // mirror loading walkthrough to overlay
   ipcMain.on(IPC.crewMirror, (e, m: CrewMirror) => broadcast(IPC.evtCrewMirror, m, e.sender.id))
   ipcMain.on(IPC.crewMirrorAsk, (e) => broadcast(IPC.evtCrewMirrorAsk, null, e.sender.id))
   ipcMain.on(IPC.loadingStateSet, (e, s: { active: boolean; idx: number }) => {
@@ -745,10 +738,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.ocrEngineInfo, () => engineInfo(settings))
   ipcMain.handle(IPC.ocrPreview, () => capturePreview(settings))
   ipcMain.handle(IPC.ocrRun, () => runOcrTracked())
-  // only for genuinely-new hauling contracts
   ipcMain.on(IPC.ocrRequestCapture, (_e, missionId: unknown, wait: unknown) => {
     const id = typeof missionId === 'string' ? missionId : undefined
-    // recapture cancels the wait
     stopWaitCapture()
     if (id && wait && typeof wait === 'object') {
       startWaitCapture(id, wait as Omit<OcrWaitState, 'active' | 'missionId'>)
@@ -822,7 +813,7 @@ if (!gotLock) {
     registerHotkey()
     prunePending()
 
-    // stable id, groups uploads by client
+    // groups uploads by client
     if (!settings.telemetryClientId) {
       settings = { ...settings, telemetryClientId: randomUUID() }
       saveSettings(settings)
@@ -842,7 +833,6 @@ if (!gotLock) {
       console.warn('[contractData] index build failed:', e)
     }
 
-    // seed bundled, refresh in background
     seedCacheIfNeeded()
     seedOcrModelIfNeeded()
     contractData.setOverrides(loadCachedContractOverrides())
@@ -858,7 +848,6 @@ if (!gotLock) {
 
     initUpdater(() => mainWindow)
     if (app.isPackaged) {
-      // recheck hourly during long sessions
       const RECHECK_MS = 1000 * 60 * 60
       if (settings.autoCheckUpdates) setTimeout(() => void checkForUpdates(), 4000)
       setInterval(() => {

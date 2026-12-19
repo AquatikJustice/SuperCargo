@@ -1,5 +1,3 @@
-// notes published to data/messages.json on main; matched here, nothing leaves the machine
-
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as crypto from 'node:crypto'
@@ -48,7 +46,7 @@ function isHttps(v: unknown): boolean {
   }
 }
 
-// a target key this build doesn't know means the message isn't for it
+// unknown key, not for this build
 function isTarget(v: unknown): v is Target {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false
   for (const [key, value] of Object.entries(v)) {
@@ -78,7 +76,7 @@ function isPublished(m: unknown): m is Published {
   )
 }
 
-// null when the file is missing or not ours, so the last good copy stays
+// null keeps the last good copy
 function parse(text: string): Published[] | null {
   try {
     const doc = JSON.parse(text)
@@ -117,7 +115,6 @@ export function loadCachedMessages(): void {
   }
 }
 
-// true when the list was replaced, an empty list included
 export async function refreshMessages(): Promise<boolean> {
   const text = await read(process.env.SC_MESSAGES_URL || SOURCE)
   const fresh = text === null ? null : parse(text)
@@ -144,7 +141,7 @@ function glob(pattern: string, value: string): boolean {
 }
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
-// "SuperCargo Beta.exe" on windows is supercargo-beta on linux
+// "SuperCargo Beta" is supercargo-beta on linux
 const build = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, '-')
 
 function matches(m: Published, who: Install, now: number): boolean {
@@ -152,11 +149,11 @@ function matches(m: Published, who: Install, now: number): boolean {
   if (m.until && Date.parse(m.until) <= now) return false
   const t = m.target
   if (!t) return true
-  // salted per message so ids never show up in the public file
+  // salted to keep ids private
   const device = crypto.createHash('sha256').update(`${m.id}:${who.clientId}`, 'utf8').digest('hex').slice(0, 16)
   if (t.devices && !t.devices.some((d) => same(d, device))) return false
   if (t.versions && !t.versions.some((p) => glob(p, who.version))) return false
-  // forks keep the package name, only the exe name tells them apart
+  // forks keep the package name
   if (t.apps && !t.apps.some((a) => build(a) === build(who.exe))) return false
   if (t.platforms && !t.platforms.some((p) => same(p, who.platform))) return false
   if (t.screens && !t.screens.some((s) => same(s, who.screen))) return false

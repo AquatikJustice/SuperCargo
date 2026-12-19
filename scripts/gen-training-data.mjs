@@ -1,30 +1,9 @@
-// Synthetic OCR training-data generator.
-//
-// Makes labeled images for the custom contract-screen OCR model. Each sample
-// renders a real game objective template (verified from Data.p4k / StarStrings,
-// see docs/PROGRESS.md) filled with real commodity + location names (from the
-// local UEX cache), so every image comes with perfect ground truth. A stand-in
-// font (Bahnschrift, a DIN-like face close to SC's mobiGlas UI) plus light
-// capture-style augmentation is used until a glyph atlas is clipped from real
-// screenshots.
-//
-// Usage:
-//   node scripts/gen-training-data.mjs --count 500 --out training-data [--seed 42]
-//
-// Output:
-//   <out>/images/<id>.png      the rendered line(s)
-//   <out>/images/<id>.txt      ground-truth transcription
-//   <out>/labels.jsonl         one JSON record per sample (image, text, fields)
-//
-// NOTE: the corpus embeds CIG commodity/location names, so keep <out> out of git
-// (already in .gitignore). Nothing here is redistributed; it's generated locally.
+// output embeds CIG names, never commit it
 
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas'
-
-// ---- args -------------------------------------------------------------------
 
 const args = process.argv.slice(2)
 const getArg = (name, def) => {
@@ -34,16 +13,9 @@ const getArg = (name, def) => {
 const COUNT = parseInt(getArg('count', '300'), 10)
 const OUT = path.resolve(getArg('out', 'training-data'))
 const SEED = parseInt(getArg('seed', String(Date.now() % 2147483647)), 10)
-// Font accuracy options:
-//   --font-file <path.ttf>  render with a real font, if you can source the SC UI face
-//                           (NOTE: the Fankit "fonts" are in-fiction alien scripts, NOT
-//                           the Latin UI font, so there is no clean shortcut to it)
-//   --atlas <dir>           build from a real-glyph atlas (build-glyph-atlas.mjs); the
-//                           most accurate path: real glyphs clipped from real captures
+// fankit fonts are alien scripts, not latin
 const FONT_FILE = getArg('font-file', '')
 const ATLAS_DIR = getArg('atlas', '')
-
-// ---- seeded RNG (reproducible runs) ----------------------------------------
 
 let _s = SEED >>> 0
 const rnd = () => {
@@ -58,10 +30,7 @@ const ri = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1))
 const pick = (arr) => arr[Math.floor(rnd() * arr.length)]
 const chance = (p) => rnd() < p
 
-// ---- fonts ------------------------------------------------------------------
-
-// Blender Pro Medium is the real SC UI face (commercial, not bundled). We only
-// use a locally-installed copy if present, and fall back to Bahnschrift.
+// real SC face, commercial, never bundled
 function findBlenderPro() {
   const dirs = [
     path.join(os.homedir(), 'AppData', 'Local', 'Microsoft', 'Windows', 'Fonts'),
@@ -95,7 +64,6 @@ for (const [p, name] of WIN_FONTS) {
   }
 }
 if (FONTS.length === 0) FONTS.push('sans-serif')
-// A real font file (e.g. the SC UI / Fankit font) overrides the stand-ins.
 if (FONT_FILE) {
   try {
     if (GlobalFonts.registerFromPath(path.resolve(FONT_FILE), 'CustomUI')) {
@@ -106,13 +74,9 @@ if (FONT_FILE) {
     console.warn(`[font] could not load --font-file ${FONT_FILE}:`, err.message)
   }
 }
-// Prefer the real SC face (Blender Pro) when installed, else use Bahnschrift
-// (the closest stock DIN stand-in). Weight the preferred face heavily, but keep
-// a little of the others for augmentation variety.
+// keep a few others for augmentation
 const PREFERRED = FONTS.includes('BlenderPro') ? 'BlenderPro' : 'Bahnschrift'
 const FONT_BAG = FONTS.flatMap((f) => (f === PREFERRED ? [f, f, f, f, f] : [f]))
-
-// ---- real entity names (UEX cache) + fallbacks -----------------------------
 
 function loadNames(file, key, field) {
   try {
@@ -133,8 +97,6 @@ const LOCATIONS =
   loadNames('uex-locations.json', 'locations', 'name') ??
   ['HUR-L1 Green Glade Station', 'ARC-L1 Wide Forest Station', 'Everus Harbor', 'Baijini Point', 'Port Tressler', 'CRU-L1 Ambitious Dream Station', 'Seraphim Station', 'GrimHEX']
 
-// ---- objective templates (REAL formats) ------------------------------------
-
 const BOX_SIZES = [1, 2, 4, 8, 16, 24, 32]
 
 function makeSample() {
@@ -146,18 +108,14 @@ function makeSample() {
   const nBoxes = ri(2, 48)
 
   const templates = [
-    // panel (mobiGlas detail list) - weighted highest
+    // repeats weight the mobiGlas panel
     () => ({ tmpl: 'panel', lines: [item, `${dest}: ${done}/${total} SCU`] }),
     () => ({ tmpl: 'panel', lines: [item, `${dest}: ${done}/${total} SCU`] }),
     () => ({ tmpl: 'panel', lines: [item, `${dest}: ${done}/${total} SCU`] }),
-    // inline deliver (marker / objective)
     () => ({ tmpl: 'deliver', lines: [`Deliver ${done}/${total} SCU of ${item} to ${dest}`] }),
     () => ({ tmpl: 'deliver', lines: [`Deliver ${done}/${total} SCU of ${item} to ${dest}`] }),
-    // delivered (unlimited)
     () => ({ tmpl: 'delivered', lines: [`${total} SCU of ${item} Delivered to ${dest}`] }),
-    // return (no destination)
     () => ({ tmpl: 'return', lines: [`Deliver ${done}/${total} SCU of ${item}.`] }),
-    // box-size description fragment
     () => ({
       tmpl: 'box',
       lines: [`Deliver the ${nBoxes} cargo boxes (all ${box} SCU or smaller) to a freight elevator at ${dest}.`]
@@ -172,12 +130,9 @@ function makeSample() {
   }
 }
 
-// ---- rendering --------------------------------------------------------------
-
 const TEXT_COLORS = ['#e8f2f9', '#d4e4ee', '#cfd3d4', '#ffffff']
 const ACCENT = '#9fc6d6'
 
-// near-black holo panel background with a faint tint + optional gradient + noise
 function drawBg(ctx, w, h) {
   const base = ri(0, 10)
   if (chance(0.5)) {
@@ -198,7 +153,7 @@ function drawBg(ctx, w, h) {
   }
 }
 
-// capture-style softening: downscale then upscale
+// mimics capture blur
 function soften(ctx, canvas, w, h) {
   if (!chance(0.4)) return
   const f = 0.6 + rnd() * 0.25
@@ -208,7 +163,6 @@ function soften(ctx, canvas, w, h) {
   ctx.drawImage(small, 0, 0, w, h)
 }
 
-// --- stand-in-font renderer (Bahnschrift etc., or --font-file) ---
 function render(sample) {
   const font = pick(FONT_BAG)
   const fontSize = ri(20, 40)
@@ -239,8 +193,7 @@ function render(sample) {
   return { canvas, font, fontSize }
 }
 
-// --- real-glyph atlas renderer (--atlas): composite clipped SC-font glyphs ---
-let ATLAS = null // { idx, cache } filled in during run setup when --atlas is given
+let ATLAS = null
 
 function renderAtlas(sample) {
   const { idx, cache } = ATLAS
@@ -286,9 +239,6 @@ function renderAtlas(sample) {
   return { canvas, font: 'atlas', fontSize: Math.round(idx.meta.lineHeight * scale) }
 }
 
-// ---- run --------------------------------------------------------------------
-
-// Load the real-glyph atlas if requested (preload all glyph images).
 if (ATLAS_DIR) {
   const idx = JSON.parse(fs.readFileSync(path.join(ATLAS_DIR, 'atlas.json'), 'utf8'))
   const cache = new Map()

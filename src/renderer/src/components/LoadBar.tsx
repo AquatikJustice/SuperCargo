@@ -1,7 +1,6 @@
 import React from 'react'
 import { C, F, fmt } from '../theme'
 
-// fill = what's aboard now, tick = the run's peak, hatched end = Stor-All reserve
 export default function LoadBar({
   current,
   peak,

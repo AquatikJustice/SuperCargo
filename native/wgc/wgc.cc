@@ -1,4 +1,4 @@
-// WGC window capture that closes its sessions
+// closes its sessions, chromium's capturer doesn't
 
 #include <node_api.h>
 
@@ -46,7 +46,7 @@ static void EnsureDevice() {
   device = inspectable.as<wdx::Direct3D11::IDirect3DDevice>();
 }
 
-// an unclosed pool keeps the device alive
+// unclosed pool keeps device alive
 struct Open {
   wgc::Direct3D11CaptureFramePool pool{nullptr};
   wgc::GraphicsCaptureSession session{nullptr};
@@ -142,7 +142,7 @@ static void Execute(napi_env, void* data) {
   } catch (...) {
     job->error = "capture failed";
   }
-  // a gpu reset or driver crash kills the cached device
+  // gpu reset kills the cached device
   if (!job->error.empty() && d3d && d3d->GetDeviceRemovedReason() != S_OK) {
     device = nullptr;
     ctx = nullptr;
@@ -233,7 +233,7 @@ static napi_value ListWindows(napi_env env, napi_callback_info) {
   return arr;
 }
 
-// no way to hide the yellow border before windows 11
+// win10 can't hide yellow border
 static napi_value Supported(napi_env env, napi_callback_info) {
   bool ok = false;
   try {

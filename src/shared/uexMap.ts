@@ -1,4 +1,4 @@
-// must match the ships.ts snapshot generator
+// must match ships.ts generator
 
 import type { Ship } from './ships'
 import { withModules } from './shipModules'
@@ -52,7 +52,6 @@ export interface UexTerminal {
   nickname?: string
   code?: string
   has_freight_elevator?: number | string
-  /** external loading dock */
   has_loading_dock?: number | string
   max_container_size?: number | string
   is_visible?: number | string
@@ -73,7 +72,7 @@ const EXTRA_LOCATIONS: Location[] = [
     system: 'pyro',
     body: 'Pyro III'
   },
-  // game logs the pickup as the landing zone; coords borrowed from its spaceport
+  // game logs landing zone, spaceport coords
   {
     name: 'Orison',
     code: '',
@@ -95,7 +94,7 @@ export function withExtraLocations(locations: Location[]): Location[] {
 
 // max_container_size deliberately not a filter
 export function terminalsToLocations(data: UexTerminal[]): Location[] {
-  // dock flag spread across rows, aggregate by name
+  // dock flag split across rows
   const external = new Set<string>()
   for (const t of data) {
     const name = String(t.displayname || t.name || '').trim()

@@ -6,17 +6,15 @@ import { sameSystemGateway } from './logLocation'
 export interface ResolvedDropoff {
   index: number
   z: number
-  /** the location name when exactly one catalogued spot shares this Z, else null */
   location: string | null
-  /** every catalogued name at this Z; length > 1 means the Z is ambiguous (e.g. the two Pyro gates) */
+  /** >1 means ambiguous (Pyro gates) */
   candidates: string[]
 }
 
-// the game's marker Z equals the catalogued location Z to full float precision (X/Y are a
-// different frame and don't join). float print rounding is well under a meter, so a tight window.
+// marker z matches exactly; x/y don't join
 const Z_EPSILON = 1
 
-// city and spaceport share a point; spaceport wins
+// cities share a point with spaceports
 export function placeOf<T extends Location | null>(loc: T, locations: Location[]): T {
   if (!loc || typeof loc.z !== 'number') return loc
   const here = locations.filter((l) => l.x === loc.x && l.y === loc.y && l.z === loc.z)
@@ -39,9 +37,7 @@ export function resolveDropoffs(dropoffs: MarkerPoint[], locations: Location[]):
 
 const unresolved = (dest: string): boolean => !dest || isSystemDestination(dest)
 
-// per objective, the destination to fill in, or null to leave it. only fills a destination the
-// game left unresolved (system-level or blank), and only when it's unambiguous: one open objective
-// and one leftover uniquely-resolved marker location. a Z tie or a crowded contract just abstains.
+// only fills when unambiguous, else abstains
 export function backfillDestinations(
   destinations: string[],
   dropoffs: MarkerPoint[],
@@ -64,7 +60,7 @@ export function backfillDestinations(
   return out
 }
 
-// both Pyro gates share a Z, null there
+// Pyro gates share a z
 export function resolvePickups(pickups: MarkerPoint[], locations: Location[]): (string | null)[] {
   if (!locations.length) return pickups.map(() => null)
   return [...pickups]
@@ -72,7 +68,7 @@ export function resolvePickups(pickups: MarkerPoint[], locations: Location[]): (
     .map((p) => locationByZ(p.z, locations).location)
 }
 
-// slots are per contract, not per objective
+// marker slots are per contract
 function pickupFill(c: HaulingContract, locations: Location[]): string[] | null {
   if (!c.markerPickups?.length || c.objectives.length !== 1 || c.objectives[0].pickups?.length) return null
   const names = resolvePickups(c.markerPickups, locations)

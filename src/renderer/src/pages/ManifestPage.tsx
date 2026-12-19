@@ -63,11 +63,11 @@ export default function ManifestPage(): React.ReactElement {
   )
   const derivedContracts = useMemo(() => deriveContracts(activeContracts(contracts)), [contracts])
 
-  // usable bays only, no elevators or secure storage
+  // no elevators or secure storage
   const capMax = gridCapacity(activeShip, installedModules[activeShip] ?? [])
   const storAlls = useStore((s) => s.storAlls)
   const reserved = (storAlls[activeShip] ?? []).reduce((a, c) => a + c.size, 0)
-  // mid-walk the cursor indexes the walk, not the route
+  // mid-walk, cursor indexes the walk
   const loadSteps = useMemo(() => {
     if (loadingActive && walk) {
       const ticked = new Set(contracts.flatMap((c) => c.objectives.filter((o) => o.pickedUpAt?.length).map((o) => o.id)))
@@ -81,7 +81,6 @@ export default function ManifestPage(): React.ReactElement {
     for (const c of contracts) for (const o of c.objectives) if (o.turnedInScu !== undefined) r[o.id] = o.turnedInScu
     return r
   }, [contracts])
-  // 0 until you're actually walking the load
   const aboard = loadingActive ? aboardAt(loadSteps, series, loadingIdx, turnedIn) : 0
 
   if (totals.contracts === 0) {
@@ -386,7 +385,7 @@ function ByDestination({
     const lines = loose(src).filter((p) => p.node === node)
     const at = dst.steps.find((i) => route.steps[i]?.nodeKey === node) ?? dst.steps[dst.steps.length - 1]
     const later = dst.idx > src.idx
-    // target keeps its own lines, else they swap
+    // target keeps its lines, else swap
     const anchors = loose(dst).filter((p) => p.node === node).map((p) => p.objectiveId)
     return { node, at, lines, anchors, later, name: dst.destination || dst.name }
   }
@@ -401,7 +400,7 @@ function ByDestination({
   const startMerge = async (m: MergePlan): Promise<void> => {
     const ids = m.lines.map((l) => l.objectiveId)
     const r = await planMerge(m.node, m.at, ids, m.anchors)
-    // m.at indexes the plan it came from
+    // route moved on, stale index
     if (!r || useStore.getState().route !== route) return
     // only a clean merge skips the ask
     if (!r.fits) return commitMerge(m, ids)
@@ -426,7 +425,7 @@ function ByDestination({
       {stops.map((stop) => {
         const movable = canEdit && !stop.done && !!stop.steps?.length
         const reorderable = movable && !stop.start
-        // start stays put, its pickups can still move
+        // start can't move, its pickups can
         const draggable = reorderable || (movable && stops.some((o) => mergeOf(stop, o)))
         const merge = dragged ? mergeOf(dragged, stop) : null
         const reorder = !!dragged && reorderable && !!dragged.steps?.length && !dragged.start && station(dragged) !== station(stop)
@@ -497,7 +496,6 @@ function ByDestination({
             onSplit={canEdit && pinnedKeys.length ? () => splitPickups(pinnedKeys) : undefined}
           />
           {!stop.pickupOnly && stop.items.map((item) => {
-            // dim until picked up, lit while aboard, then color tracks turn-in fullness
             const tiColor =
               item.turnedInScu === undefined
                 ? item.pickedUp

@@ -1,6 +1,6 @@
 import type { DeliveryObjective } from './types'
 
-// game only shows a total; last unknown stop is subtraction
+// game only shows the total
 export function pickupAmounts(o: DeliveryObjective): (number | null)[] {
   const n = o.pickups?.length ?? 0
   if (n === 0) return []

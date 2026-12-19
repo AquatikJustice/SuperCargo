@@ -50,7 +50,6 @@ const norm = (s: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
 
-// city to LEO overhead
 const CITY_LEO: Record<string, string> = {
   area18: 'Baijini Point',
   'riker memorial spaceport': 'Baijini Point',
@@ -87,7 +86,6 @@ export function matchLocation(raw: string, locations: Location[]): Location | nu
     locations.find((l) => norm(l.name) === n || norm(l.code) === n) ??
     locations.find((l) => l.aliases?.some((a) => norm(a) === n))
   if (byExact) return byExact
-  // one name contains the other
   const byContains = locations.find((l) => {
     const ln = norm(l.name)
     return ln.includes(n) || n.includes(ln)
@@ -95,7 +93,6 @@ export function matchLocation(raw: string, locations: Location[]): Location | nu
   return byContains ?? null
 }
 
-/** system prefix from a code */
 function systemOf(code: string): string {
   const m = /^([A-Za-z]{3})\b/.exec(code)
   return m ? m[1].toUpperCase() : ''
@@ -119,7 +116,7 @@ function dist3(a: Pos, b: Pos): number {
 }
 type Gate = Pos & { to: string }
 
-// "Nyx Gateway (Stanton)" sits in stanton and jumps to nyx
+// "Nyx Gateway (Stanton)" leads to nyx
 function gatesOf(locations: Location[]): Gate[] {
   const gates: Gate[] = []
   for (const l of locations) {
@@ -129,7 +126,6 @@ function gatesOf(locations: Location[]): Gate[] {
   return gates
 }
 
-/** cheapest gate to gate travel, jumps included */
 function gateCosts(gates: Gate[]): number[][] {
   const n = gates.length
   const d = gates.map((g, i) =>
@@ -145,7 +141,6 @@ function gateCosts(gates: Gate[]): number[][] {
   return d
 }
 
-/** uex id, else name + system */
 function sameLoc(a: Location | null, b: Location | null): boolean {
   if (!a || !b) return false
   if (a.uexId && b.uexId) return a.uexId === b.uexId
@@ -158,7 +153,6 @@ const without = (from: number[], gone: number[]): number[] => {
   return left
 }
 
-// split by what the grid seats in one empty-hold load
 function chunkToFit(
   boxes: number[],
   cap: number,
@@ -175,12 +169,12 @@ function chunkToFit(
       take.push(b)
       scu += b
     }
-    // over the scu cap alone; the route calls it unfittable
+    // over the scu cap alone
     if (!take.length) take.push(rest[0])
     const load = take.map((size, k) => ({ id: String(k), size, color: '', dest: '', stopIdx: 0 }))
     const lost = new Set(planHold(bays, [{ load, drop: [] }], { fixtures }).snaps[0]?.unplaced.map((b) => b.id))
     const seated = take.filter((_, k) => !lost.has(String(k)))
-    // nothing seats even alone: each rides as its own job
+    // seats nowhere, rides alone
     const out = seated.length ? [seated] : take.map((b) => [b])
     chunks.push(...out)
     rest = without(rest, out.flat())
@@ -188,7 +182,6 @@ function chunkToFit(
   return chunks
 }
 
-// split oversized bucket to fit
 function chunkToCapacity(boxes: number[], cap: number): number[][] {
   const sorted = [...boxes].sort((a, b) => b - a)
   const bins: number[][] = []
@@ -287,7 +280,7 @@ export function buildRouteModel(
   let group = 0
   for (const c of activeContracts(contracts)) {
     for (const o of c.objectives) {
-      // already submitted in-game, don't let a reroute re-add its stations
+      // reroute must not re-add submitted stops
       if (o.delivered || o.turnedInScu !== undefined) continue
       group++
       const destNode = nodeFor(o.destination, true)
@@ -324,7 +317,7 @@ export function buildRouteModel(
         const boxes = perPickup[i].filter((b) => {
           const k = want.indexOf(b)
           if (k >= 0) want.splice(k, 1)
-          // no bay takes it, so the grid asks won't-fit
+          // no bay seats it, grid flags won't-fit
           else if (!fits || fits(b)) return true
           off.push(b)
           return false
@@ -342,7 +335,6 @@ export function buildRouteModel(
             objectiveId: o.id
           })
         }
-        // split by what one load can actually take
         if (!boxes.length && off.length) {
           addJob([])
         } else if (bays && bays.length) {
@@ -362,7 +354,6 @@ export function buildRouteModel(
 const GATE_HOP_GM = 50
 const CROSS_SYSTEM_GM = 200
 
-/** nxn travel-cost matrix in gigameters */
 function buildDistMatrix(
   nodes: RouteNode[],
   locations: Location[]
@@ -370,7 +361,6 @@ function buildDistMatrix(
   const n = nodes.length
   const gates = gatesOf(locations)
   const via = gateCosts(gates)
-  // leave through a gate in a's system, arrive at one in b's
   const crossSystem = (a: Pos, b: Pos): number => {
     let best = Infinity
     gates.forEach((g, i) => {
@@ -436,7 +426,7 @@ export function computeRoutePlan(
   if (model.nodes.length < 2 || model.jobs.length === 0) return null
   const { dist, usedReal } = buildDistMatrix(model.nodes, locations)
 
-  // already aboard: no pickup visit, and deferral doesn't apply
+  // aboard skips the pickup visit
   const aboardJobs = aboard?.size
     ? new Set(model.jobInfo.flatMap((j, i) => (aboard.has(j.objectiveId) ? [i] : [])))
     : undefined
@@ -445,13 +435,11 @@ export function computeRoutePlan(
     ? new Set(model.jobInfo.flatMap((j, i) => (grabbed.has(j.objectiveId) && !aboardJobs?.has(i) ? [i] : [])))
     : undefined
 
-  // objectives the user sent to a later trip -> their job indices
   const deferSet = deferred && deferred.length ? new Set(deferred) : null
   const deferredJobs = deferSet
     ? new Set(model.jobInfo.flatMap((j, i) => (deferSet.has(j.objectiveId) && !aboardJobs?.has(i) ? [i] : [])))
     : undefined
 
-  // pair city nodes with their LEO
   const nodeByName = new Map(model.nodes.map((n, i) => [norm(n.label), i]))
   const cityToLeo = new Map<number, number>()
   model.nodes.forEach((n, i) => {
@@ -463,7 +451,7 @@ export function computeRoutePlan(
   // mid-walk re-plan starts where the ship is
   const startNode = startKey !== undefined ? model.nodes.findIndex((n) => n.key === startKey) : -1
 
-  // saved order, new stops last, ship's stop first
+  // saved order; ship first, new stops last
   let fixedOrder: number[] | undefined
   if (manualOrder && manualOrder.length) {
     const byKey = new Map(model.nodes.map((n, i) => [n.key, i]))
@@ -569,7 +557,6 @@ export function computeRoutePlan(
     }
   })
 
-  // delivery order follows drops
   const destOrder: string[] = []
   for (const stop of result.stops) {
     if (!stop.dropJobs.length) continue
@@ -579,7 +566,6 @@ export function computeRoutePlan(
     for (const s of node.destStrings) if (!destOrder.includes(s)) destOrder.push(s)
   }
 
-  // one key per stop, the drag sequence
   const stopKeys = result.stops.map((s) => model.nodes[s.node].key)
 
   const trips = result.stops.length ? Math.max(...result.stops.map((s) => s.trip)) + 1 : 0
@@ -626,7 +612,7 @@ export function computeRoutePlan(
   }
 }
 
-/** stop order for a re-sequenced plan; -1 is a new `extra` visit */
+/** -1 is a new extra visit */
 export function reseat(
   plan: RoutePlan,
   prev: string[],
@@ -653,7 +639,6 @@ export function reseat(
   return { stopOrder, pins: out }
 }
 
-/** order + pins loading these pickups on step `at`'s visit */
 export function mergeOrder(
   plan: RoutePlan,
   prev: string[],
@@ -664,7 +649,6 @@ export function mergeOrder(
 ): { stopOrder: string[]; pins: Record<string, number> } | null {
   if (at < 0 || at >= plan.steps.length || !objectiveIds.length) return null
   const seq = plan.stopKeys.map((_, i) => i)
-  // card lacks this node: add a visit after it
   let target = at
   if (plan.steps[at].nodeKey !== nodeKey) {
     seq.splice(at + 1, 0, -1)

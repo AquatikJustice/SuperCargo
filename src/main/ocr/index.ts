@@ -15,10 +15,10 @@ let idle: ReturnType<typeof setTimeout> | undefined
 let reading = 0
 const retired: OcrEngine[] = []
 
-// a warm cargocr engine holds up to ~3 GB
+// warm cargocr engine holds ~3 GB
 const IDLE_MS = 5 * 60_000
 
-// a read in flight still needs its sessions
+// in-flight reads still need sessions
 function disposeRetired(): void {
   if (!reading) for (const e of retired.splice(0)) void e.dispose()
 }
@@ -67,7 +67,7 @@ export async function capturePreview(settings: AppSettings): Promise<string | nu
 
 type AroundCapture = <T>(fn: () => Promise<T>) => Promise<T>
 
-// aroundCapture lets the caller hide its own windows for just the screenshot, not the whole OCR
+// hide windows for the screenshot only
 export async function runOcr(settings: AppSettings, aroundCapture: AroundCapture = (fn) => fn()): Promise<OcrResult> {
   reading++
   try {
@@ -82,7 +82,7 @@ async function readScreen(settings: AppSettings, aroundCapture: AroundCapture): 
   const engine = engineFor(settings)
   const base: OcrResult = { ok: false, engine: engine.id, ms: 0, confidence: 0, rawText: '', objectives: [] }
 
-  // window capture excludes overlapping windows so it needs no hiding; falls back to display capture otherwise
+  // window capture ignores overlaps
   let full: NativeImage | null =
     settings.ocrCaptureTarget === 'display' ? null : await captureGameWindow()
   if (!full) full = await aroundCapture(() => captureDisplay(settings.ocrDisplayId))
@@ -111,7 +111,6 @@ async function readScreen(settings: AppSettings, aroundCapture: AroundCapture): 
   const locations = loadCachedLocations()?.locations ?? []
   let objectives = matchObjectives(parsed.objectives, commodities, locations)
 
-  // keep reordered parse if better
   if (recognition.words?.length) {
     const reordered = reorderColumns(recognition.words)
     if (reordered) {

@@ -1,6 +1,4 @@
-/* Holographic terminal base - pure black void, thin luminous hairlines.
-   Performance constraint (spec 12.1): no backdrop-filter, no animations,
-   no glow box-shadows on large surfaces. */
+/* perf: no backdrop-filter, animations or big glows */
 
 * {
   box-sizing: border-box;
@@ -12,8 +10,7 @@ body,
   margin: 0;
   padding: 0;
   height: 100%;
-  /* Window is opaque black (main process backgroundColor); leave these
-     transparent so nothing paints over the app shell's rounded corners. */
+  /* don't paint over the shell's rounded corners */
   background: transparent;
 }
 
@@ -58,12 +55,10 @@ select {
   font-family: inherit;
 }
 
-/* Inputs are the only places text selection / caret should feel native. */
 input {
   user-select: text;
 }
 
-/* Frameless-window drag regions. */
 .drag {
   -webkit-app-region: drag;
 }

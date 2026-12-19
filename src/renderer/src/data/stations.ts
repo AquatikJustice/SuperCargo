@@ -19,7 +19,7 @@ function regionFromCode(code: string): string {
   if (!code) return ''
   const body = BODY[code.slice(0, 3).toUpperCase()] ?? ''
   const lag = LAGRANGE_RE.exec(code)
-  if (body && lag) return `${body} · ${lag[1].toUpperCase()} Lagrange Point`
+  if (body && lag) return `${body}, ${lag[1].toUpperCase()} Lagrange Point`
   return body
 }
 

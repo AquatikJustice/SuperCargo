@@ -1,4 +1,4 @@
-// one hold model for feasibility, grid, and walk; boxes only contend when aboard windows overlap
+// boxes contend only when aboard windows overlap
 
 import type { CargoGrid } from './cargoGrids'
 import type { BayDir } from './types'
@@ -10,21 +10,20 @@ const NEVER = 1 << 29
 
 export interface Frame {
   exit: { axis: 'x' | 'z'; dir: -1 | 1 }
-  /** face cargo rests on; stacking grows away from it. Default 'y-' */
   floor?: 'x+' | 'x-' | 'y+' | 'y-' | 'z+' | 'z-'
 }
 
 export interface HoldOpts {
   loose?: ReadonlySet<string>
   pins?: ReadonlyMap<string, Placement>
-  /** permanent crates: aboard the whole run, packer never stacks on them */
+  /** permanent crates, never stacked on */
   fixtures?: ReadonlyMap<string, Placement>
-  /** prev plan's placements; a box that still fits its old spot keeps it, no re-deal on re-plan */
+  /** still-fitting boxes keep their spot */
   prev?: ReadonlyMap<string, Placement>
-  /** empty cells kept between different-stop blocks while space allows */
+  /** cells between stops, while space allows */
   gap?: number
   frames?: ReadonlyMap<string, Frame>
-  /** harness hook: called with a reason each time a prev-keep fails */
+  /** harness hook for failed prev-keeps */
   debug?: (msg: string) => void
 }
 
@@ -38,7 +37,7 @@ export interface UnitVerdict {
 
 export interface Concession {
   boxId: string
-  /** peel = out of drop order, needs lift-outs; flank = pins a neighbor (game bug); build = buried, dig-out */
+  /** flank = pins a neighbor (game bug) */
   kind: 'peel' | 'flank' | 'build'
 }
 
@@ -58,7 +57,7 @@ export interface HoldPlan {
 
 type Axis = 'x' | 'y' | 'z'
 
-// bay-local frame: d exit-inward, c across, y off the floor face; each maps to a grid axis, optional flip
+// d inward from exit, c across, y up
 interface BayCtx {
   idx: number
   grid: CargoGrid
@@ -66,22 +65,15 @@ interface BayCtx {
   dl: number
   h: number
   cross: Axis
-  /** c measured from the axis plus face */
   crossFlip: boolean
   depth: Axis
-  /** exit sits at the axis plus face */
   depthFlip: boolean
   up: Axis
-  /** floor sits at the axis plus face, so up runs minus */
   upFlip: boolean
-  /** stacks hug the high side of the cross axis */
   wallHigh: boolean
-  /** aisle or side door on the low/high side */
   openLo: boolean
   openHi: boolean
-  /** second door at the far end */
   openFar: boolean
-  /** alone in its hold group */
   solo?: boolean
 }
 
@@ -112,9 +104,9 @@ interface Slot {
   drop: number
   stop: number
   anchor: boolean
-  /** placed by the user's hand: physics binds it, zoning aesthetics don't */
+  /** exempt from zoning */
   pinned?: boolean
-  /** permanent crate: blocks like an anchor but its top is never support */
+  /** its top never counts as support */
   fixture?: boolean
 }
 
@@ -123,7 +115,7 @@ function bayCtx(grid: CargoGrid, idx: number, frame?: Frame): BayCtx {
   const floor = frame?.floor ?? grid.floor ?? 'y-'
   let up = floor[0] as Axis
   let upFlip = floor[1] === '+'
-  // exit through the floor axis can't carry a horizontal peel; keep the default deck
+  // can't peel through the floor axis
   if (exit.axis === up) {
     up = 'y'
     upFlip = false
@@ -150,7 +142,6 @@ function bayCtx(grid: CargoGrid, idx: number, frame?: Frame): BayCtx {
   }
 }
 
-// canonical (c,d,y) <-> grid (x,y,z): each writes one grid axis, flipped when its face sits on the plus side
 function toPlacement(b: BayCtx, s: Slot): Placement {
   const dims = BOX_DIMS[s.box.size]
   const pos = { x: 0, y: 0, z: 0 }
@@ -212,7 +203,6 @@ const containsWindow = (a: Slot, b: Slot): boolean => a.load <= b.load && a.drop
 const sharesRow = (bay: BayCtx, t: Slot, r: Slot): boolean =>
   !r.anchor && r.stop !== t.stop && spans(t.d, t.d + t.dl, r.d, r.d + r.dl) && (!bay.solo || spans(t.c, t.c + t.cw, r.c, r.c + r.cw))
 
-// straight run to an open side at its own level
 function sideClear(bay: BayCtx, r: Slot, others: Slot[]): boolean {
   if (!bay.openLo && !bay.openHi) return false
   const row = others.filter((q) => spans(q.d, q.d + q.dl, r.d, r.d + r.dl) && spans(q.y, q.y + q.h, r.y, r.y + r.h))
@@ -222,7 +212,7 @@ function sideClear(bay: BayCtx, r: Slot, others: Slot[]): boolean {
 const farClear = (bay: BayCtx, r: Slot, others: Slot[]): boolean =>
   bay.openFar && !others.some((q) => laneClash(q, r) && q.d > r.d)
 
-// out of order is ok with another way out
+// out of order ok if another way out
 function leavesAround(bay: BayCtx, rivals: Slot[], t: Slot, r: Slot, pad: number): boolean {
   if (spans(t.d - pad, t.d + t.dl + pad, r.d, r.d + r.dl)) return false
   const first = r.drop < t.drop ? r : t
@@ -234,11 +224,11 @@ interface Relax {
   build?: boolean
   peel?: boolean
   flank?: boolean
-  /** side aisles and far doors count as ways out */
+  /** aisles, far doors count as ways out */
   aside?: boolean
 }
 
-// mirrors findSpot's strict rung, keep in lockstep; pinned rival binds physically only, no ordering
+// keep in lockstep with findSpot's strict rung
 function fits(bay: BayCtx, rivals: Slot[], t: Slot, gap: number, aboardAtLoad: Slot[], keep = false, relax: Relax = {}): boolean {
   if (rivals.some((r) => cellsClash(t, r))) return false
   if (t.y > 0)
@@ -272,7 +262,6 @@ function fits(bay: BayCtx, rivals: Slot[], t: Slot, gap: number, aboardAtLoad: S
   return true
 }
 
-// wall side packs solid before aisle fills; rides a bigger box before floor; last delivery scans from far wall
 function scanSpot(
   bay: BayCtx,
   rivals: Slot[],
@@ -287,7 +276,7 @@ function scanSpot(
   if (bay.grid.maxSize && probe.box.size > bay.grid.maxSize) return null
   const aboardAtLoad = rivals.filter((r) => r.load < probe.load && r.drop > probe.load)
   const size = probe.box.size
-  // wall-floored bay: cross axis points skyward, turning would stand the box on end
+  // wall-floored: turning stands it on end
   const canTurn = !(dims.w === dims.l || bay.cross === 'y')
   const cLo = region?.c0 ?? 0
   const cHi = region?.c1 ?? bay.cw
@@ -302,7 +291,7 @@ function scanSpot(
   const underAt = (c: number, d: number, y: number): Slot | undefined =>
     rivals.find((r) => r.y + r.h === y && c >= r.c && c < r.c + r.cw && d >= r.d && d < r.d + r.dl)
 
-  // never auto-rest on another stop's cargo; fits() allows it for pinned, hand-moves only
+  // resting on other stops is hand-moves only
   const ownSupport = (t: Slot): boolean => {
     if (t.y === 0) return true
     for (let dd = 0; dd < t.dl; dd++)
@@ -320,7 +309,6 @@ function scanSpot(
     return fits(bay, rivals, t, gap, aboardAtLoad) && ownSupport(t) && sliceOwn(t) ? t : null
   }
 
-  // every cell under the footprint is a strictly bigger box of this stop
   const onBigger = (c: number, d: number, y: number, cwf: number, dlf: number): boolean => {
     for (let dd = 0; dd < dlf; dd++)
       for (let dc = 0; dc < cwf; dc++) {
@@ -330,7 +318,6 @@ function scanSpot(
     return true
   }
 
-  // wall side beside a deep box packed solid to its depth, floor to ceiling
   const aisleFlush = (t: Slot): boolean => {
     const from = bay.wallHigh ? t.c + t.cw : cLo
     const to = bay.wallHigh ? cHi : t.c
@@ -343,7 +330,6 @@ function scanSpot(
     return true
   }
 
-  // ride a strictly bigger box, lowest flat gaps across the block first
   const onTop = (cwf: number, dlf: number): Slot | null => {
     for (let y = 1; y + dims.h <= bay.h; y++)
       for (let d = d0; d + dlf <= capped; d++)
@@ -354,7 +340,6 @@ function scanSpot(
     return null
   }
 
-  // wall column stacks up, then across toward the aisle, then a row deeper
   const firstFit = (cwf: number, dlf: number, dEnd: number): Slot | null => {
     const span: number[] = []
     for (let d = d0; d + dlf <= dEnd; d++) span.push(d)
@@ -367,11 +352,9 @@ function scanSpot(
     return null
   }
 
-  // ride a bigger box first, keeping its own long side deep before turning
   { const s = onTop(dims.w, dims.l); if (s) return s }
   if (canTurn) { const s = onTop(dims.l, dims.w); if (s) return s }
 
-  // either way round, whichever firstFit would reach first
   const sooner = (a: Slot | null, b: Slot | null): Slot | null => {
     if (!a || !b) return a ?? b
     if (a.d !== b.d) return (deep ? a.d > b.d : a.d < b.d) ? a : b
@@ -380,7 +363,7 @@ function scanSpot(
     return a.y <= b.y ? a : b
   }
 
-  // a small filler stays inside the block instead of opening fresh depth
+  // small fillers stay inside the block
   if (dims.w * dims.l <= 4 && blockEnd > d0) {
     const s = sooner(firstFit(dims.w, dims.l, capped), canTurn ? firstFit(dims.l, dims.w, capped) : null)
     if (s) return s
@@ -388,7 +371,7 @@ function scanSpot(
 
   if (!canTurn) return firstFit(dims.w, dims.l, dHi)
 
-  // turn across the wall; deep box drops into the aisle only once the wall's solid to its depth
+  // aisle only once the wall's solid
   const turned = firstFit(dims.l, dims.w, dHi)
   const narrow = firstFit(dims.w, dims.l, dHi)
   if (narrow && aisleFlush(narrow)) return narrow
@@ -422,7 +405,7 @@ const touches = (a: Slot, b: Slot): boolean => {
   return (tc && od && oy) || (td && oc && oy) || (ty && oc && od)
 }
 
-// game bug: flanked box won't release; don't complete a flank pair around a box leaving before t
+// game bug: flanked box won't release
 function makesSandwich(bay: BayCtx, rivals: Slot[], t: Slot, aside: boolean): boolean {
   const side = (a: Slot, b: Slot, onC: boolean, lo: boolean): boolean => {
     const touch = onC
@@ -439,7 +422,7 @@ function makesSandwich(bay: BayCtx, rivals: Slot[], t: Slot, aside: boolean): bo
       const otherSide = (lo: boolean): boolean =>
         rivals.some((q) => q !== r && (q.anchor || q.drop > r.drop) && side(q, r, onC, lo))
       if (!((tLo && (tHi || otherSide(false))) || (tHi && otherSide(true)))) continue
-      // pinched cargo can go out the side now
+      // pinched cargo can leave sideways
       const staying = (): Slot[] => rivals.concat(t).filter((q) => q !== r && q.load < r.drop && q.drop > r.drop)
       if (aside && !onC && !r.anchor && sideClear(bay, r, staying())) continue
       return true
@@ -448,7 +431,6 @@ function makesSandwich(bay: BayCtx, rivals: Slot[], t: Slot, aside: boolean): bo
   return false
 }
 
-// lowest legal resting spot for one box in one bay, or null
 function findSpot(
   bay: BayCtx,
   rivals: Slot[],
@@ -494,7 +476,6 @@ function findSpot(
         for (let i = 0; i < nf && !clash; i++) clash = spans(y, y + hf, foot[i].y, foot[i].y + foot[i].h)
         if (clash) continue
         if (y > 0) {
-          // only rests on its own stop's boxes (or anchors) for the whole window, never a smaller one
           let held = true
           for (let dc = 0; dc < cwf && held; dc++)
             for (let dd = 0; dd < dlf && held; dd++) {
@@ -522,23 +503,23 @@ function findSpot(
           for (const r of rivals) {
             if (!laneClash(t, r)) continue
             const pad = r.stop !== t.stop ? gap : 0
-            // earlier drop nearer the exit, or another way out
+            // earlier drop must sit nearer the exit
             const inWay = (r.drop < t.drop && r.d + r.dl + pad > t.d) || (r.drop > t.drop && t.d + t.dl + pad > r.d)
             if (inWay && !(relax.aside && leavesAround(bay, rivals, t, r, pad))) { ok = false; break }
           }
         if (ok && !relax.build && !canInsert(bay, aboardAtLoad, t, !!relax.aside)) ok = false
         if (ok && !relax.build && !relax.flank && makesSandwich(bay, rivals, t, !!relax.aside)) ok = false
         if (!ok) continue
-        // floor's scarce: stack high before claiming new floor; ties at equal depth go to the row-filling orientation
+        // floor's scarce, stack before claiming new floor
         let contacts = 0
         for (const r of rivals) if (r.stop === t.stop && touches(t, r)) contacts++
         const glued = contacts ? 0 : 1
-        // keep smalls off the wall-side tops, that's where the next unit's column lands
+        // next unit's column lands on wall-side tops
         const hugHigh = cwf * dlf <= 4 && y > 0 ? !bay.wallHigh : bay.wallHigh
         const cWall = hugHigh ? bay.cw - (t.c + cwf) : t.c
-        // final delivery anchors at the far wall, shallow-packing would strand it mid-bay
+        // shallow-packing strands the final delivery mid-bay
         const dKey = deep ? bay.dl - (t.d + dlf) : t.d
-        // smalls prefer contact over the rim; bigs stay pure geometry, contact-chasing there wastes space
+        // contact-chasing with bigs wastes space
         const wallKiss = (bay.wallHigh ? t.c + cwf === bay.cw : t.c === 0) ? 1 : 0
         const snug = probe.box.size <= 4 && contacts ? -(contacts + wallKiss) : 0
         const key = [t.d >= zone ? 0 : 1, glued, y === 0 ? cwf * dlf : 0, t.y, dKey, dlf, snug, cWall]
@@ -566,10 +547,9 @@ function bestFace(
 ): { slot: Slot; key: number[] } | null {
   const dims = BOX_DIMS[probe.box.size]
   if (!dims) return null
-  // the unit's reserved depth zone starts past every co-aboard earlier delivery
   let zone = 0
   for (const s of rivals) if (!s.anchor && s.drop < probe.drop) zone = Math.max(zone, s.d + s.dl)
-  // wall-floored bay: cross axis points skyward, so long side stays on the level depth axis
+  // wall-floored: turning stands it on end
   const faces: Array<[number, number]> =
     dims.w === dims.l || bay.cross === 'y' ? [[dims.w, dims.l]] : [[dims.w, dims.l], [dims.l, dims.w]]
   let best: { slot: Slot; key: number[] } | null = null
@@ -593,7 +573,7 @@ function seatBoxes(
   const rivalsOf = rivalsByBay(cfg, slots, load, drop)
   for (const box of [...unit].sort(unitOrder)) {
     const probe: Slot = { box, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0, load, drop, stop: box.stopIdx, anchor: false }
-    // best spot across every bay, not first-fit; a spilled box prefers gluing to its own stack next door
+    // best across all bays, not first-fit
     let got: { slot: Slot; key: number[] } | null = null
     for (const bay of cfg) {
       const s = bestFace(bay, rivalsOf.get(bay.idx)!, probe, gap, {}, deep)
@@ -606,14 +586,12 @@ function seatBoxes(
   return placed
 }
 
-// one load window per unit
 function rivalsByBay(bays: BayCtx[], slots: Slot[], load: number, drop: number): Map<number, Slot[]> {
   const out = new Map<number, Slot[]>(bays.map((b) => [b.idx, []]))
   for (const s of slots) if (s.load < drop && load < s.drop) out.get(s.bay)?.push(s)
   return out
 }
 
-// whole unit, one bay set, no concessions; seat once to pick the bay, rebuild with the wall scanner
 function seatUnit(
   cfg: BayCtx[],
   slots: Slot[],
@@ -626,7 +604,7 @@ function seatUnit(
 ): Slot[] | null {
   const first = seatBoxes(cfg, slots, unit, load, drop, gap, deep)
   if (!first || !shaping) return first
-  // later pickups continue the section the first pickup started, plugging holes instead of opening fresh wall
+  // later pickups plug holes, no fresh wall
   const byBay = new Map<number, PackBox[]>()
   for (const s of first) (byBay.get(s.bay) ?? byBay.set(s.bay, []).get(s.bay)!).push(s.box)
   const placed: Slot[] = []
@@ -667,7 +645,7 @@ function packRegion(
   return placed
 }
 
-// rows from the door, a block per stop from the wall
+// door rows, one block per stop
 function seatBlock(bay: BayCtx, slots: Slot[], unit: PackBox[], load: number, drop: number, gap: number, row: number): Slot[] | null {
   const rivals = slots.filter((s) => s.bay === bay.idx && s.load < drop && load < s.drop)
   const cells = unit.reduce((n, b) => n + b.size, 0)
@@ -716,7 +694,6 @@ function seatBlock(bay: BayCtx, slots: Slot[], unit: PackBox[], load: number, dr
   return null
 }
 
-// per-box escalation: clean spot anywhere, then out-of-order, then buried
 function seatConceding(
   bays: BayCtx[],
   open: BayCtx[],
@@ -731,7 +708,7 @@ function seatConceding(
   const rungs: Array<{ gap: number; relax: Relax; kind?: Concession['kind'] }> = [
     { gap, relax: {} },
     ...(gap > 0 ? [{ gap: 0, relax: {} }] : []),
-    // door order first; an aisle only before conceding
+    // aisle only right before conceding
     { gap: 0, relax: { aside: true } },
     { gap: 0, relax: { peel: true, aside: true }, kind: 'peel' as const },
     { gap: 0, relax: { peel: true, flank: true, aside: true }, kind: 'flank' as const },
@@ -745,7 +722,7 @@ function seatConceding(
   const pin = rungs.filter((r) => r.kind === 'flank')
   const dig = rungs.filter((r) => r.kind === 'build')
   const stop = unit[0].stopIdx
-  // keep a stop's cargo together: bays already holding this stop come first
+  // keep a stop's cargo together
   const affinity = (list: BayCtx[]): BayCtx[] => {
     const has = (b: BayCtx): boolean => slots.some((s) => s.bay === b.idx && s.stop === stop)
     return list.filter(has).concat(list.filter((b) => !has(b)))
@@ -759,7 +736,7 @@ function seatConceding(
       for (const rung of rungList)
         for (const bay of bayList) {
           const rivals = rivalsOf.get(bay.idx)!
-          // scanner finds a spot whenever one exists; deep stays off relaxed rungs, it traded placements for the anchor
+          // relaxed rungs skip deep, it costs placements
           const s =
             shaping && !rung.kind && !rung.relax.aside
               ? scanSpot(bay, rivals, probe, rung.gap, 0, deep)
@@ -791,7 +768,7 @@ interface Strand {
   blockers: string[]
 }
 
-// can this drop set physically come out, given the flanking bug; unloads before loads, same-step pickups clear
+// flank bug aware; unloads run before loads
 function extractIssues(bays: BayCtx[], slots: Slot[], step: number): Strand[] {
   const aboard = slots.filter((s) => s.load < step && s.drop > step)
   const leaving = slots.filter((s) => s.drop === step)
@@ -802,7 +779,7 @@ function extractIssues(bays: BayCtx[], slots: Slot[], step: number): Strand[] {
     const bay = bays[r.bay]
     const aside = sideClear(bay, r, others)
     if (others.some((q) => laneClash(q, r) && q.d < r.d) && !aside && !farClear(bay, r, others)) {
-      // blocked at its level; lifts out the top unless something hangs over it
+      // blocked at its level, lifts out unless overhung
       const overCol = others.filter(
         (q) => spans(q.c, q.c + q.cw, r.c, r.c + r.cw) && spans(q.d, q.d + q.dl, r.d, r.d + r.dl) && q.y >= r.y + r.h
       )
@@ -851,7 +828,6 @@ function extractIssues(bays: BayCtx[], slots: Slot[], step: number): Strand[] {
 const aloneMemo = new WeakMap<object, WeakMap<object, (size: number) => boolean>>()
 const NO_FIXTURES = {}
 
-/** whether a box of this size fits an empty hold at all */
 export function seatsAlone(grids: CargoGrid[], fixtures?: ReadonlyMap<string, Placement>): (size: number) => boolean {
   const byFixtures = aloneMemo.get(grids) ?? aloneMemo.set(grids, new WeakMap()).get(grids)!
   const cached = byFixtures.get(fixtures ?? NO_FIXTURES)
@@ -870,7 +846,6 @@ export function seatsAlone(grids: CargoGrid[], fixtures?: ReadonlyMap<string, Pl
   return test
 }
 
-/** Stor-All crates as the fixtures input planHold takes */
 export function fixtureMap(
   crates: ReadonlyArray<{ id: string; size: number; gridId: string; x: number; y: number; z: number; w: number; l: number; h: number }>
 ): Map<string, Placement> {
@@ -919,11 +894,11 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
     const key = `${b.stopIdx}@${loadOf(b.id)}`
     ;(units.get(key) ?? units.set(key, []).get(key)!).push(b)
   }
-  // earliest deliveries claim the shallow space first
+  // earliest drops get the shallow space
   let ordered = [...units.values()].sort(
     (a, b) => dropOf(a[0].id) - dropOf(b[0].id) || loadOf(a[0].id) - loadOf(b[0].id)
   )
-  // boxes the prev plan couldn't seat stay at the back of the line, else they blink into a spot a drag just freed
+  // unseated last, or they blink into freed spots
   if (prev?.size) {
     const had = (u: PackBox[]): boolean => u.some((b) => prev.has(b.id))
     ordered = ordered.filter(had).concat(ordered.filter((u) => !had(u)))
@@ -967,11 +942,10 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
       const drop = dropOf(unit[0].id)
       const stop = unit[0].stopIdx
       const deep = drop === lastDrop
-      // a box that still fits its old spot keeps it; only displaced boxes re-seat
       let rest = unit
       if (prev) {
         rest = []
-        // floor first: a kept box's supporter has to be back before its support check runs
+        // supporters must be back before support checks
         for (const box of [...unit].sort((a, b) => (prev.get(a.id)?.y ?? 0) - (prev.get(b.id)?.y ?? 0))) {
           const pl = prev.get(box.id)
           const bay = pl ? bayById.get(pl.gridId) : undefined
@@ -979,7 +953,7 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
             const t = fromPlacement(bay, { ...pl, box }, load, drop, false)
             const rivals = slots.filter((s) => s.bay === bay.idx && windowsOverlap(s, t))
             const support = rivals.filter((r) => r.load < load && r.drop > load)
-            // a prior concession keeps on the same terms, else every conceded box re-deals each re-plan
+            // keep old terms, or concessions re-deal every re-plan
             let seat: Slot | null = null
             let cost: Concession['kind'] | null = null
             const tiers: Array<[Relax, Concession['kind'] | null]> = [
@@ -995,7 +969,7 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
                 cost = kind
                 break
               }
-            // supporter left: settle straight down in its own column before the ladder relocates it
+            // supporter left, settle straight down first
             for (let y = 0; !seat && y < t.y; y++) {
               const s2 = { ...t, y }
               if (fits(bay, rivals, s2, gap, support, true, { aside: true })) seat = s2
@@ -1032,7 +1006,6 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
           continue
         }
       }
-      // whole unit clean, then fresh bay, then spilled, then per-box concessions; bays already holding this stop count as home
       const has = (b: BayCtx): boolean => slots.some((s) => s.bay === b.idx && s.stop === stop)
       const homes = open
         .filter(has)
@@ -1045,7 +1018,7 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
           : seatUnit(cfg, slots, rest, load, drop, gap, shaping, deep)
       for (const b of homes) if ((placed = seat([b]))) break
       if (!placed) {
-        // final delivery opens the smallest bay that fits whole, else it hogs the big bay's rows a mid-run stop needed
+        // keep the big bay for mid-run stops
         const fresh = bays.filter((b) => !open.includes(b))
         if (deep) fresh.sort((a, b) => a.cw * a.dl * a.h - b.cw * b.dl * b.h)
         for (const next of deep ? fresh : fresh.slice(0, 1))
@@ -1072,7 +1045,7 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
   }
 
   const homeless = (p: PassResult): number => p.verdicts.reduce((a, v) => a + (v.ok ? 0 : v.boxes.length), 0)
-  // most window-constrained cargo shouldn't go last; on homeless boxes, retry with their units placed first
+  // constrained cargo shouldn't go last
   const solve = (shaping: boolean, row = 0): PassResult => {
     let pass = runPass(ordered, shaping, row)
     if (pass.verdicts.some((v) => !v.ok)) {
@@ -1135,7 +1108,7 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
     }
   }
 
-  // a stop smeared across bays pulls strays back to its main bay if the whole group fits, else tries evicting a squatter first
+  // split stops pull strays into one bay
   const reunite = (p: PassResult, shaped: boolean): Set<string> => {
     const moved = new Set<string>()
     const nailed = (id: string): boolean => (pins?.has(id) ?? false) || p.kept.has(id)
@@ -1153,12 +1126,12 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
       const start = isFinite(d0) ? d0 : 0
       const deep = s.drop === lastDrop
       const got = scanSpot(bays[bayIdx], rivals, probe, gap, start, deep)
-      // family can also grow toward the door once rows a delivery freed are fair game
+      // freed door-side rows are fair game
       return got ?? (start > 0 ? scanSpot(bays[bayIdx], rivals, probe, gap, 0, deep) : null)
     }
     const moveAll = (list: Slot[], bayIdx: number): Slot[] | null => {
       const saved = list.map((s) => ({ ...s }))
-      // bigs claim columns before smalls eat floor; within a size, earliest load goes first
+      // bigs first, before smalls fill the floor
       for (const s of [...list].sort((a, b) => b.box.size - a.box.size || a.load - b.load)) {
         const slot = seatIn(s, bayIdx)
         if (!slot) {
@@ -1169,17 +1142,16 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
       }
       return saved
     }
-    // earlier deliveries reunite first; sort by drop, not insertion order, or pins would starve their own eviction
+    // insertion order breaks eviction around pins
     const groups = [...byStop.values()].sort((a, b) => a[0].drop - b[0].drop || a[0].stop - b[0].stop)
     for (const group of groups) {
       const count = new Map<number, number>()
       for (const s of group) count.set(s.bay, (count.get(s.bay) ?? 0) + 1)
       if (count.size < 2) continue
       const scu = group.reduce((a, s) => a + s.box.size, 0)
-      // pinned/kept cargo can't move but still votes; only a bay holding every nailed box qualifies as home
+      // home must hold every nailed box
       const nailedBays = new Set(group.filter((s) => nailed(s.box.id)).map((s) => s.bay))
       if (nailedBays.size > 1) continue
-      // consolidation target: biggest cluster's bay first; skip bays the family can't even volume-fit
       const targets = [...count.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([i]) => i)
@@ -1193,7 +1165,7 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
           done = true
           break
         }
-        // a short-stay squatter can poison whole-window rows by a hair; try re-homing it elsewhere, then retry
+        // short-stay boxes can block whole-window rows
         const units = new Map<string, Slot[]>()
         for (const q of p.slots)
           if (!q.anchor && !nailed(q.box.id) && q.bay === homeIdx && q.stop !== group[0].stop)
@@ -1219,7 +1191,7 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
   }
   const movedIds = reunite(pass, shapedWon)
 
-  // a tiny box seated before its family arrived may sit at the rim of a hole; re-nestle it before anyone sees the plan
+  // tiny boxes placed early can miss the hole
   const tidyTiny = (p: PassResult): void => {
     const contactsOf = (t: Slot, rivals: Slot[]): number => {
       let n = 0
@@ -1240,13 +1212,13 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
       if (rider) continue
       const rivals = p.slots.filter((q) => q !== s && q.bay === s.bay && windowsOverlap(q, s))
       const got = bestFace(bays[s.bay], rivals, { ...s, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0 }, gap, {})
-      // nestle only: move on a strict contact gain, never a spot the key likes but the eye doesn't
+      // move only on a strict contact gain
       if (got && contactsOf(got.slot, rivals) > contactsOf(s, rivals)) Object.assign(s, got.slot)
     }
   }
   tidyTiny(pass)
 
-  // pins are immovable in c/d but gravity still applies; a floating pin and everything on it fall straight down together
+  // pins still fall, with everything on them
   const settlePins = (p: PassResult): void => {
     const holds = (r: Slot, t: Slot): boolean =>
       (r.anchor && !r.fixture) || ((r.stop === t.stop || !!r.pinned) && containsWindow(r, t) && r.box.size >= t.box.size)
@@ -1313,7 +1285,7 @@ export function planHold(grids: CargoGrid[], events: LoadEvent[], opts: HoldOpts
   ]
   const concessions = pass.concessions.filter((c) => !movedIds.has(c.boxId))
 
-  // a delivery can pull the floor from under a pinned stack mid-stay; each snap settles what remains straight down
+  // drops can pull floor from under pins
   const anchorSlots = slots.filter((q) => q.anchor)
   const overCD = (a: Slot, b: Slot): boolean =>
     a.c < b.c + b.cw && b.c < a.c + a.cw && a.d < b.d + b.dl && b.d < a.d + a.dl

@@ -1,5 +1,3 @@
-// capacitated pickup-and-delivery planner
-
 import { planHold, seatsAlone } from './hold'
 import type { LoadEvent, PackBox, Placement } from './packer'
 import type { CargoGrid } from './cargoGrids'
@@ -8,65 +6,51 @@ export interface RouteJob {
   pickup: number
   dest: number
   scu: number
-  /** used for the pack check, not just the scu total */
   boxes?: number[]
   /** chunks of one objective share it */
   group?: number
 }
 
 export interface RouteInput {
-  /** node ids 0..n-1 */
   n: number
   jobs: RouteJob[]
-  /** nxn travel cost */
   dist: number[][]
   /** <= 0 disables capacity */
   capacity: number
-  /** pin start node */
   start?: number
   /** auto-load bays */
   bays?: CargoGrid[]
-  /** user-chosen visit order */
   fixedOrder?: number[]
   /** city node to LEO overhead */
   cityToLeo?: Map<number, number>
-  /** job indices the user pushed to a later trip */
   deferred?: Set<number>
-  /** job indices already physically aboard: pickups happened, only deliveries remain */
   aboard?: Set<number>
-  /** load at their pickup's first visit, room or not */
+  /** first visit, room or not */
   grabbed?: Set<number>
-  /** job to the visit it loads at, room or not; manual only */
+  /** manual only, room or not */
   pinned?: Map<number, number>
-  /** permanent crates parked in the hold; their space is never plannable */
+  /** parked crates, never plannable */
   fixtures?: ReadonlyMap<string, Placement>
-  /** space between delivery piles, as the grid packs */
+  /** match the grid's gap */
   gap?: number
 }
 
 export interface PlannedStop {
   node: number
-  /** job indices loaded here */
   pickJobs: number[]
-  /** job indices dropped here */
   dropJobs: number[]
-  /** scu aboard leaving here */
   loadAfter: number
-  /** 0-based trip number */
   trip: number
-  /** cargo left for a return trip */
   deferJobs?: number[]
 }
 
 export interface RouteResult {
-  /** distinct nodes in first-visit order */
   order: number[]
   stops: PlannedStop[]
   totalDistance: number
   peakLoad: number
   feasible: boolean
   method: 'exact' | 'heuristic' | 'multitrip' | 'manual'
-  /** jobs too big for the hold */
   unfittable: number[]
   reason?: string
 }
@@ -74,7 +58,6 @@ export interface RouteResult {
 export interface StepRef {
   contractId: string
   objectiveId: string
-  /** scu moved this step */
   scu: number
   /** absent on older models */
   boxes?: number[]
@@ -83,7 +66,6 @@ export interface StepRef {
 export interface RouteLegItem {
   commodity: string
   scu: number
-  /** other end of leg */
   other: string
 }
 
@@ -96,17 +78,14 @@ export interface RouteStep {
   drops: RouteLegItem[]
   loadRefs: StepRef[]
   dropRefs: StepRef[]
-  /** left for a return pass */
   deferRefs: StepRef[]
   loadAfter: number
-  /** 0-based trip */
   trip: number
 }
 
 export interface RoutePlan {
   steps: RouteStep[]
   destOrder: string[]
-  /** one node key per step, return visits repeat; reorderable */
   stopKeys: string[]
   totalDistance: number
   feasible: boolean
@@ -114,36 +93,31 @@ export interface RoutePlan {
   capacity: number
   /** hold-fulls, >1 means revisits */
   trips: number
-  /** scu aboard after first stop */
   startLoad: number
   startStop: string
   method: RouteResult['method']
   reason?: string
-  /** real distance vs grouping fallback */
+  /** false = grouping fallback */
   usedRealDistance: boolean
-  /** scu aboard at trip 0's peak */
   trip1Scu: Record<string, number>
   matchedObjectives: string[]
 }
 
-// detour budget to avoid a revisit
 const REVISIT_DETOUR_GM = 20
 
 // hold a city until orbitals done
 const CITY_DESCENT_GM = 15
-// never take a LEO over a busy city
+// LEO waits till its city is done
 const LEO_DEFER_GM = 10000
 
 // 32-bit bitmask limit
 const EXACT_NODE_MAX = 30
-// cap exact-search transitions
 const EXACT_WORK_BUDGET = 2_500_000
 
 function realJobs(jobs: RouteJob[]): RouteJob[] {
   return jobs.filter((j) => j.pickup !== j.dest && j.scu >= 0)
 }
 
-/** scu aboard for this mask */
 function loadForMask(mask: number, jobs: RouteJob[]): number {
   let load = 0
   for (const j of jobs) {
@@ -274,7 +248,6 @@ function orderFeasible(order: number[], jobs: RouteJob[], cap: number): boolean 
   return true
 }
 
-/** nearest-feasible order from one start */
 function greedyFrom(input: RouteInput, cap: number, start: number): number[] | null {
   const { n, dist } = input
   const jobs = realJobs(input.jobs)
@@ -300,7 +273,6 @@ function greedyFrom(input: RouteInput, cap: number, start: number): number[] | n
   return order
 }
 
-/** best greedy seed over all starts */
 function greedySeed(input: RouteInput, cap: number): number[] | null {
   const { n } = input
   const jobs = realJobs(input.jobs)
@@ -363,7 +335,6 @@ function localSearch(seed: number[], input: RouteInput, cap: number): number[] {
   return best
 }
 
-// best of every start, each polished
 function solveHeuristic(input: RouteInput, cap: number): number[] | null {
   const { n } = input
   const jobs = realJobs(input.jobs)
@@ -382,12 +353,10 @@ function solveHeuristic(input: RouteInput, cap: number): number[] | null {
     }
   }
   if (best) return best
-  // fall back to the global greedy
   const seed = greedySeed(input, cap)
   return seed ? localSearch(seed, input, cap) : null
 }
 
-/** best single-pass order under cap */
 function bestOrder(input: RouteInput): { order: number[]; method: 'exact' | 'heuristic' } | null {
   const exact = solveExact(input)
   if (exact === 'too-big') {
@@ -434,7 +403,6 @@ const distinctNodes = (stops: PlannedStop[]): number[] => {
   return out
 }
 
-// walk a single pass, drop then load per node
 function materialize(
   order: number[],
   jobs: IJob[],
@@ -470,17 +438,15 @@ function materialize(
   return { stops, totalDistance: total, peakLoad: peak }
 }
 
-// over the scu cap, or a box no bay takes
 function oversized(input: RouteInput, cap: number): (j: IJob) => boolean {
   const fits = input.bays ? seatsAlone(input.bays, input.fixtures) : null
   return (j) => j.scu > cap || (!!fits && j.boxes.some((b) => !fits(b)))
 }
 
-// solves and merge probes re-ask the same windows
+// solves and probes repeat windows
 const verdicts = new Map<string, Set<number>>()
 const VERDICT_CAP = 500
 
-// what the grid can seat at this stop
 function seatable(
   input: RouteInput,
   all: IJob[],
@@ -493,11 +459,11 @@ function seatable(
 ): IJob[] {
   if (!input.bays || !loads.length) return loads
   const dropping = new Set(spot.drops.map((j) => j.idx))
-  // faces and exits live on the grids
+  // faces and exits live on grids
   const hold = JSON.stringify([input.bays, [...(input.fixtures ?? [])]])
   const lostWith = (keep: IJob[]): Set<number> => {
     const riding = [...aboard.filter((j) => !dropping.has(j.idx)), ...spot.forced, ...keep]
-    // future drops unknown yet; deliver by rank
+    // future drops unknown, deliver by rank
     const home = [...new Set(riding.map((j) => j.dest))].sort((a, b) => rankOf(a) - rankOf(b))
     const stop = (node: number, pick: IJob[], drop: number[]): PlannedStop => ({
       node,
@@ -542,12 +508,11 @@ function seatable(
   return keep
 }
 
-// grid checks each pickup, then the whole walk
 function planMultiTrip(input: RouteInput): RouteResult {
   const { dist } = input
   const cap = input.capacity
   const all = indexedJobs(input.jobs)
-  // cargo already on the ship is proven cargo, never unfittable
+  // aboard cargo already fit
   const aboardSet = input.aboard ?? new Set<number>()
   const tooBig = oversized(input, cap)
   const baseUnfittable = all.filter((j) => tooBig(j) && !aboardSet.has(j.idx)).map((j) => j.idx)
@@ -555,7 +520,6 @@ function planMultiTrip(input: RouteInput): RouteResult {
   const seeded = [...aboardSet].flatMap((i) => byIdx.get(i) ?? [])
   const grabbed = input.grabbed ?? new Set<number>()
   const cityToLeo = input.cityToLeo
-  // LEO to the cities below it
   const leoCities = new Map<number, number[]>()
   if (cityToLeo)
     for (const [c, leo] of cityToLeo) leoCities.set(leo, [...(leoCities.get(leo) ?? []), c])
@@ -570,7 +534,6 @@ function planMultiTrip(input: RouteInput): RouteResult {
   const walkOnce = (lateSet: ReadonlySet<number>): Walk => {
     const unfittable = [...baseUnfittable]
     const pending = new Set(byIdx.keys())
-    // seeded cargo starts aboard, no pickup visit needed
     for (const j of seeded) pending.delete(j.idx)
     const aboard: IJob[] = [...seeded]
     let load = seeded.reduce((a, j) => a + j.scu, 0)
@@ -581,13 +544,13 @@ function planMultiTrip(input: RouteInput): RouteResult {
     let peak = load
     let trip = 0
     let started = seeded.length > 0
-    // stops since the hold was last empty
+    // since the hold last emptied
     let since = 0
     const cityBusy = (c: number): boolean =>
       aboard.some((j) => j.dest === c) ||
       [...pending].some((i) => (byIdx.get(i) as IJob).pickup === c)
 
-    // deferred cargo waits until everything else is delivered
+    // waits until everything else delivers
     const deferred = new Set([...userDeferred, ...lateSet])
     const nonDeferredLeft = (): boolean =>
       [...pending].some((i) => !deferred.has(i)) || aboard.some((j) => !deferred.has(j.idx))
@@ -600,7 +563,6 @@ function planMultiTrip(input: RouteInput): RouteResult {
       for (const idx of pending)
         if (!(gateDeferred && deferred.has(idx))) locs.add((byIdx.get(idx) as IJob).pickup)
 
-      // nearest stop where something happens
       let best: { L: number; drops: IJob[]; loads: IJob[]; forced: IJob[] } | null = null
       let bestD = Infinity
       for (const L of locs) {
@@ -633,7 +595,6 @@ function planMultiTrip(input: RouteInput): RouteResult {
             }
           }
         }
-        // defer descents and busy LEOs
         if (cityToLeo && cityToLeo.has(L) && cur !== cityToLeo.get(L)) penalty += CITY_DESCENT_GM
         if ((leoCities.get(L) ?? []).some(cityBusy)) penalty += LEO_DEFER_GM
         const d = dist[cur][L] + penalty
@@ -649,7 +610,6 @@ function planMultiTrip(input: RouteInput): RouteResult {
         // nearest home first, like the grid
         const spot = { node: L, drops: best.drops, forced: best.forced }
         const keep = seatable(input, all, stops.slice(since), since ? [] : seeded, spot, aboard, best.loads, (d) => dist[L][d])
-        // nothing fits: drop unfittable, else deliver first
         if (!keep.length && !best.drops.length && !best.forced.length) {
           if (!aboard.length) {
             const small = best.loads[best.loads.length - 1]
@@ -743,14 +703,13 @@ function planMultiTrip(input: RouteInput): RouteResult {
   }
 }
 
-// follow the user's order, never overloading
 function planManual(input: RouteInput): RouteResult {
-  // repeats are real visits; leftovers lap the distinct order
+  // repeats are real visits, leftovers lap
   const visits = input.fixedOrder ?? []
   const order = visits.filter((v, i, a) => a.indexOf(v) === i)
   const dist = input.dist
   const cap = input.capacity > 0 ? input.capacity : Infinity
-  // stack by each drop's next visit, laps included
+  // rank by next visit, laps included
   let pass = 0
   let at = -1
   const rankOf = (dest: number): number => {
@@ -764,7 +723,7 @@ function planManual(input: RouteInput): RouteResult {
     return o > at ? lap + o : lap + order.length + o
   }
   const all = indexedJobs(input.jobs)
-  // cargo already aboard skips its pickup and is proven to fit, oversized or not
+  // aboard cargo already fit
   const aboardSet = input.aboard ?? new Set<number>()
   const tooBig = oversized(input, cap)
   const unfittable = all.filter((j) => tooBig(j) && !aboardSet.has(j.idx)).map((j) => j.idx)
@@ -782,7 +741,7 @@ function planManual(input: RouteInput): RouteResult {
   let trip = 0
   let started = seeded.length > 0
   const stops: PlannedStop[] = []
-  // stops since the hold was last empty
+  // since the hold last emptied
   let since = 0
 
   const deferred = input.deferred ?? new Set<number>()
@@ -853,7 +812,7 @@ function planManual(input: RouteInput): RouteResult {
       }
       if (load > peak) peak = load
       const prev = stops[stops.length - 1]
-      // back to back at one node is one stop
+      // back to back visits merge
       if (prev?.node === L) {
         prev.pickJobs.push(...pickJobs)
         prev.dropJobs.push(...dropJobs)
@@ -903,10 +862,10 @@ const empty = (): RouteResult => ({
   unfittable: []
 })
 
-// the walk as the grid loads it
+// mirrors how the grid loads
 function passEvents(stops: PlannedStop[], jobs: IJob[], preload: IJob[] = []): LoadEvent[] {
   const byIdx = new Map(jobs.map((j) => [j.idx, j]))
-  // an objective numbers by its first drop, as the grid does
+  // first-drop numbering, like the grid
   const num = new Map<number, number>()
   const depth = new Map<number, number>()
   let n = 0
@@ -925,7 +884,7 @@ function passEvents(stops: PlannedStop[], jobs: IJob[], preload: IJob[] = []): L
     )
   const events: LoadEvent[] = []
   if (preload.length) events.push({ load: boxesOf(preload), drop: [] })
-  // drops land a step late, as the grid does
+  // grid drops a step late too
   let leaving: string[] = []
   for (const s of stops) {
     if (s.dropJobs.length) {
@@ -946,19 +905,18 @@ function passEvents(stops: PlannedStop[], jobs: IJob[], preload: IJob[] = []): L
   return events
 }
 
-// does every box across the pass find a home; a stray unplaced one fails it
 function singlePassPacks(stops: PlannedStop[], jobs: IJob[], input: RouteInput): boolean {
   return planHold(input.bays ?? [], passEvents(stops, jobs), { fixtures: input.fixtures, gap: input.gap }).snaps.every(
     (s) => s.unplaced.length === 0
   )
 }
 
-// folds a later fetch-only visit into an earlier one of the same node when it fits; fewer stops beats distance
+// fewer stops beats distance
 function pullForward(res: RouteResult, input: RouteInput): RouteResult {
   if (!res.feasible || !input.bays || res.stops.length < 2) return res
   const jobs = indexedJobs(input.jobs)
   const scuOf = new Map(jobs.map((j) => [j.idx, j.scu]))
-  // each probe runs the full layout judge, so cap it; a good merge buys more budget
+  // full layout per judge, so capped
   let judges = 0
   let budget = 7
   const judge = (stops: PlannedStop[]): { lost: number; conc: number } => {
@@ -975,7 +933,7 @@ function pullForward(res: RouteResult, input: RouteInput): RouteResult {
   let changed = true
   while (changed && judges < budget) {
     changed = false
-    // fetch-only revisits, cheapest first; skip the judge if raw capacity already busts
+    // raw scu bust skips the judge
     const cands: Array<{ j: number; i: number; scu: number }> = []
     for (let j = stops.length - 1; j > 0; j--) {
       const s2 = stops[j]
@@ -1038,7 +996,7 @@ export function planRoute(input: RouteInput): RouteResult {
     input = { ...input, capacity: Math.max(1, input.capacity - scu) }
   }
   const res = solveRoute(input)
-  // manual order is final; mid-run solves skip the merge, pullForward can't see aboard cargo
+  // manual is final, merge can't see aboard
   return res.method === 'manual' || input.aboard?.size ? res : pullForward(res, input)
 }
 
@@ -1054,10 +1012,10 @@ function solveRoute(input: RouteInput): RouteResult {
 
   if (input.fixedOrder && input.fixedOrder.length) return planManual(input)
 
-  // deferred/aboard cargo needs the live walker, single-pass optimizer can't express it
+  // single-pass solver can't express these
   if ((input.deferred && input.deferred.size) || (input.aboard && input.aboard.size)) return planMultiTrip(input)
 
-  // a single pass that fits is optimal
+  // a fitting single pass is optimal
   const single = bestOrder(input)
   if (single) {
     const mat = materialize(single.order, jobs, input.dist)
@@ -1074,10 +1032,8 @@ function solveRoute(input: RouteInput): RouteResult {
     }
   }
 
-  // can't stay under the hold in one pass (or it won't pack): split into trips
   if (capacity > 0) return planMultiTrip(input)
 
-  // no capacity limit yet no feasible order: precedence is unsatisfiable
   const order = Array.from({ length: n }, (_, i) => i)
   const mat = materialize(order, jobs, input.dist)
   return {

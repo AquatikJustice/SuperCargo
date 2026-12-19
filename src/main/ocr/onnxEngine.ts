@@ -1,4 +1,4 @@
-// preprocessing must match the lab's dataset.py
+// preprocess must match lab dataset.py
 
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -31,7 +31,7 @@ export async function createSession(file: string, lowMemory: boolean): Promise<O
   const ort = await loadOrt()
   const create = ort.InferenceSession?.create ?? ort.default?.InferenceSession?.create
   if (!create) throw new Error('onnxruntime-node missing InferenceSession.create')
-  // electron's linux allocator aborts on ort's 1 GiB+ blocks
+  // electron linux aborts on 1 GiB+ allocs
   if (process.platform === 'linux') return create(file, { enableCpuMemArena: false, enableMemPattern: false })
   return create(file, lowMemory ? { enableCpuMemArena: false } : {})
 }

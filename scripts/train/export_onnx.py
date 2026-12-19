@@ -1,10 +1,4 @@
-"""Export a trained CRNN checkpoint to ONNX for the app's OnnxEngine.
-
-  python export_onnx.py --model ../../models/crnn/crnn.pt --out ../../models/crnn/model.onnx
-
-Produces model.onnx (dynamic batch + width) and copies charset.json beside it.
-Deploy both to  %APPDATA%/supercargo/ocr-model/  then set OCR engine = "onnx".
-"""
+"""deploy with charset.json to %APPDATA%/supercargo/ocr-model/"""
 import argparse
 import os
 import shutil
@@ -40,13 +34,12 @@ def main():
     )
     print(f"exported -> {out}")
 
-    # copy charset next to the model so inference uses the same mapping
+    # inference needs the matching charset
     dst_charset = os.path.join(os.path.dirname(os.path.abspath(out)), "charset.json")
     if os.path.abspath(charset_path) != os.path.abspath(dst_charset):
         shutil.copyfile(charset_path, dst_charset)
     print(f"charset  -> {dst_charset}")
 
-    # sanity check with onnxruntime if available
     try:
         import onnxruntime as ort
 

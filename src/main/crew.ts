@@ -1,5 +1,3 @@
-// one row per crew, leader writes, members watch
-
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
@@ -9,7 +7,7 @@ import type { CrewSnapshot, CrewMember, CrewRole } from '@shared/types'
 import { SUPABASE_URL, SUPABASE_KEY } from './telemetry'
 
 const TABLE = 'crews'
-// no lookalikes, for anyone retyping it
+// no lookalikes, codes get retyped
 const ALPHABET = 'BCDFGHJKLMNPQRSTVWXYZ23456789'
 const CODE_LEN = 8
 
@@ -21,7 +19,6 @@ let onSnapshot: ((s: CrewSnapshot) => void) | null = null
 let onStatus: ((up: boolean, error?: string) => void) | null = null
 let onMembers: ((m: CrewMember[]) => void) | null = null
 
-// one anonymous sign-in per install
 const authFile = (): string => path.join(app.getPath('userData'), 'crew-auth.json')
 
 function readAuth(): Record<string, string> {
@@ -50,7 +47,7 @@ const authStore = {
 }
 
 function db(): SupabaseClient {
-  // electron's node 20 has no global WebSocket
+  // node 20 has no global WebSocket
   if (!client) {
     client = createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, storage: authStore },
@@ -60,7 +57,6 @@ function db(): SupabaseClient {
   return client
 }
 
-// the tables only answer a signed-in crew
 async function signIn(): Promise<boolean> {
   const { data } = await db().auth.getSession()
   if (data.session) return true
@@ -75,7 +71,6 @@ function newCode(): string {
   return out
 }
 
-// who's actually connected
 function watchPresence(ch: RealtimeChannel): void {
   ch.on('presence', { event: 'sync' }, () => {
     const seen = ch.presenceState<{ name: string; role: CrewRole }>()
@@ -155,20 +150,20 @@ export async function joinCrew(
   onStatus = handlers.status
   onMembers = handlers.members
 
-  // membership first, the row's read rule checks it
+  // read policy needs the membership row
   const joined = (await signIn()) ? await db().rpc('crew_join', { crew: code }) : null
   if (!joined || joined.error || !joined.data) {
     await leaveCrew()
     return { ok: false, error: joined && !joined.error ? "That crew code doesn't exist" : "Couldn't reach the crew server" }
   }
 
-  // subscribe first or updates slip through the gap
+  // subscribe first, or updates slip by
   channel = db()
     .channel(`crew:${code}`, { config: { presence: { key: '' } } })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: TABLE, filter: `code=eq.${code}` }, (msg) => {
       const row = msg.new as { rev?: number; payload?: CrewSnapshot | null }
       if (row.payload) take(row.payload)
-      // past realtime's 1 MB cap the payload is dropped, read the row
+      // realtime drops payloads over 1 MB
       else if ((row.rev ?? Infinity) > rev) void readRow()
     })
   watchPresence(channel)
@@ -183,7 +178,6 @@ export async function joinCrew(
   return { ok: true }
 }
 
-// stale push, ignore
 function take(s: CrewSnapshot): void {
   if (s.rev <= rev) return
   rev = s.rev
@@ -209,7 +203,6 @@ export async function leaveCrew(): Promise<void> {
   onMembers = null
 }
 
-// kills the code for everyone
 export async function endCrew(): Promise<void> {
   if (code) await db().from(TABLE).delete().eq('code', code)
   await leaveCrew()

@@ -1,4 +1,4 @@
-// opt-in OCR sample upload, queued + retried. insert-only bucket, the key can't read it back.
+// insert-only bucket, key can't read back
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
@@ -69,7 +69,6 @@ async function processQueue(): Promise<void> {
       if (!fs.existsSync(png) || !fs.existsSync(json)) continue
       try {
         const okPng = await putObject(`${item.clientId}/${item.id}.png`, fs.readFileSync(png), 'image/png')
-        // skip the label if the image didn't land
         const okJson = okPng && await putObject(`${item.clientId}/${item.id}.json`, fs.readFileSync(json), 'application/json')
         if (okPng && okJson) {
           fs.unlinkSync(png)

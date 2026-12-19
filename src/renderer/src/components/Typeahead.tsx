@@ -10,7 +10,6 @@ export interface TypeaheadProps {
   onBlur?: () => void
   onCancel?: () => void
   placeholder?: string
-  /** allow off-list values */
   freeText?: boolean
   maxResults?: number
   mono?: boolean
@@ -102,7 +101,7 @@ export default function Typeahead({
     blurTimer.current = setTimeout(() => {
       setFocused(false)
       setOpen(false)
-      if (!freeText && query !== value) setQuery(value) // revert off-list value
+      if (!freeText && query !== value) setQuery(value)
       onBlur?.()
     }, 120)
   }

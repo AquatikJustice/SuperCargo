@@ -4,7 +4,6 @@ import { C, F, GLOW } from '../theme'
 import { Btn } from './ui'
 import PrivacyPolicy from './PrivacyPolicy'
 
-/** first-launch consent screen */
 export default function Onboarding(): React.ReactElement {
   const settings = useStore((s) => s.settings)
   const updateSettings = useStore((s) => s.updateSettings)

@@ -15,13 +15,13 @@ export const axOf = (c: string): Ax => (c === 'x' ? 0 : c === 'y' ? 1 : 2)
 // stable across re-minted pk-ids
 export const boxKey = (b: { objectiveId?: string; slot?: number }): string => `${b.objectiveId}#${b.slot}`
 
-// held box extents: h off the floor face, l on exit axis, w on the rest
+// h off the floor, l along the exit
 export function extentsFor(g: CargoGrid, dims: { w: number; l: number; h: number }, rotated: boolean): [number, number, number] {
   const floor = g.floor ?? 'y-'
   const up = axOf(floor[0])
   const depth = g.exit && axOf(g.exit.axis) !== up ? axOf(g.exit.axis) : up === 2 ? 0 : 2
   const cross = (3 - up - depth) as Ax
-  // skip rotation when the cross axis points up, would stand the box on end
+  // cross up stands it on end
   const rot = rotated && cross !== 1
   const ext: [number, number, number] = [0, 0, 0]
   ext[up] = dims.h
@@ -56,7 +56,6 @@ export function freezeBox(objMeta: ObjMeta, box: PackBox, p?: Placement): Frozen
   }
 }
 
-// numbered by drop-off, in route order
 export function withDropSeq<T extends { objectiveId?: string; stopIdx: number; color: string }>(boxes: T[], num: Map<string, number>): T[] {
   if (!num.size) return boxes
   return boxes.map((b) => {
@@ -68,7 +67,7 @@ export function withDropSeq<T extends { objectiveId?: string; stopIdx: number; c
 export const tickedIds = (contracts: HaulingContract[]): Set<string> =>
   new Set(contracts.flatMap((c) => c.objectives.filter((o) => o.pickedUpAt?.length).map((o) => o.id)))
 
-// already aboard, pins never move
+// these pin and never move
 export const aboardIds = (contracts: HaulingContract[]): Set<string> =>
   new Set(
     contracts.flatMap((c) =>
@@ -76,7 +75,7 @@ export const aboardIds = (contracts: HaulingContract[]): Set<string> =>
     )
   )
 
-// live steps already route deferred cargo later; frozen walk prunes it here
+// frozen walk prunes deferred cargo here
 export function walkSteps(frozen: LoadingStep[] | null, live: LoadingStep[], deferred: string[], ticked: Set<string>, grabbed: string[]): LoadingStep[] {
   if (!frozen) return live
   return filterDeferredSteps(frozen, new Set(deferred), (id) => ticked.has(id), new Set(grabbed))
@@ -121,7 +120,6 @@ export function holdPack(i: HoldInput): { pack: HoldPack; env: PackEnv } | null 
   const source = i.frozenBoxes ?? withDropSeq(packBoxes(i.contracts, i.order, true) as PackBox[], i.num)
   const events = buildLoadEvents(i.steps, source, i.aboard)
   const looseIds = new Set(source.filter((b) => i.loose.includes(boxKey(b))).map((b) => b.id))
-  // aboard cargo is locked where it loaded; re-plan packs around it, per bay floor axis
   const pins = new Map<string, Placement>()
   for (const b of source) {
     const lp = i.loadedPins[boxKey(b)]
@@ -164,7 +162,6 @@ function budgetBoxes(all: ReturnType<typeof packBoxes>, budgetFor: (id: string) 
   })
 }
 
-// first-trip scope, not over capacity
 export function tripBoxes(contracts: HaulingContract[], order: string[], route: RoutePlan | null, num: Map<string, number>): PackBox[] {
   const budget = route ? firstTripBudget(route) : null
   const all = packBoxes(contracts, order)
@@ -191,7 +188,6 @@ export interface GridPlanInput {
   gap: boolean
 }
 
-/** everything the grid draws */
 export interface GridPlan {
   steps: LoadingStep[]
   pack: HoldPack | null

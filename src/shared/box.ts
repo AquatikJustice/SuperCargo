@@ -1,6 +1,6 @@
 import type { BoxAllocation } from './types'
 
-// largest first, greedy fill depends on it
+// greedy fill needs largest first
 export const BOX_SIZES = [32, 24, 16, 8, 4, 2, 1] as const
 
 export const MAX_BOX_OPTIONS = [...BOX_SIZES].reverse()
@@ -33,7 +33,6 @@ export function boxBreakdown(boxes: BoxAllocation[]): string {
   return boxes.map((b) => `${b.count}×${b.scuSize}`).join(' + ')
 }
 
-// "2×32 + 1×24 + 1×2" from a flat list of box sizes, largest first
 export function listBreakdown(sizes: number[]): string {
   const counts = new Map<number, number>()
   for (const s of sizes) counts.set(s, (counts.get(s) ?? 0) + 1)

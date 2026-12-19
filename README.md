@@ -54,9 +54,8 @@ If you hit problems, please open an issue with your distro and what happened.
 - **Multi-pickup contracts.** Every pickup on a split haul shows up as its own stop. The game only
   gives a total for these, so you enter what's actually waiting when you arrive, and the plan
   adjusts from there.
-- **Community box sizes.** When you fix a contract's box sizes, players who take the same kind of
-  contract get them filled in, and you get theirs. Your own fixes come back the next time you take
-  that contract.
+- **Community box sizes.** Box sizes other players fixed for the same kind of contract fill in when
+  you accept it. Your own fixes come back the next time you take that contract.
 - **Shared contracts.** Shares show up from the log with your split of the reward, and the full
   payout comes back automatically when the sharer leaves the contract.
 - **Crew Mode (beta).** Start a crew and paste the code into chat. Everyone who joins sees your

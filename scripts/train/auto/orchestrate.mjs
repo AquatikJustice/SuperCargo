@@ -1,4 +1,4 @@
-// local ocr drain/train runner, never deploys. see README.md
+// local only, never deploys
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -98,7 +98,7 @@ function mergeInto(srcDir) {
     fs.mkdirSync(path.dirname(to), { recursive: true })
     if (!fs.existsSync(to)) {
       try {
-        fs.linkSync(from, to) // hard link, no extra disk
+        fs.linkSync(from, to) // no extra disk use
       } catch {
         fs.copyFileSync(from, to)
       }

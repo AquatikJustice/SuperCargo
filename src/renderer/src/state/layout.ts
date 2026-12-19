@@ -1,5 +1,3 @@
-// frozen: never move a placed box
-
 import type { HaulingContract, DeliveryObjective, CargoLayout, FrozenBox } from '@shared/types'
 import { boxList } from '@shared/box'
 import { packInto, type Occupied } from '@shared/packer'
@@ -29,7 +27,6 @@ function boxesFor(
   }))
 }
 
-// one packer pass, stamps resting position onto each box
 function stampPositions(boxes: FrozenBox[], occupied: Occupied[], grids: CargoGrid[]): void {
   const fresh = occupied.length ? boxes.filter((b) => b.x == null) : boxes
   const { placements } = packInto(grids, occupied, fresh)
@@ -65,7 +62,7 @@ export function snapshotLayout(
   return { locked: true, boxes }
 }
 
-// reflag + append, never move what's already placed
+// never move placed boxes
 export function reconcileLayout(
   contracts: HaulingContract[],
   layout: CargoLayout,
@@ -96,7 +93,7 @@ export function reconcileLayout(
     }
   }
   boxes.push(...fresh)
-  // slot late additions (and migrate position-less legacy boxes) into the gaps, untouched cargo stays put
+  // also migrates legacy position-less boxes
   if (boxes.some((b) => b.x == null)) {
     stampPositions(boxes, occupiedFrom(boxes), grids)
   }

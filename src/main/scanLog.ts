@@ -1,5 +1,3 @@
-// recover active hauls (and their sharing state) mid-session
-
 import * as fs from 'node:fs'
 import { parseLine, type MarkerEntry } from './logParser'
 import type { ScannedContract, ScanShare, SessionScan } from '@shared/types'
@@ -14,9 +12,9 @@ export function scanSessionLog(logPath: string): SessionScan {
 
   const markers = new Map<string, MarkerEntry>()
   const active = new Map<string, ScannedContract>()
-  const joined = new Map<string, Set<string>>() // missionId -> player ids still on it
+  const joined = new Map<string, Set<string>>()
   const sharedToMe = new Set<string>()
-  const leftByOthers = new Set<string>() // missions someone else walked off
+  const leftByOthers = new Set<string>()
   let localGeid = ''
   let version = ''
 
@@ -48,7 +46,7 @@ export function scanSessionLog(logPath: string): SessionScan {
         const e = parsed.event
         if (e.kind === 'shared') {
           sharedToMe.add(e.missionId)
-          // a re-share means the sharer is back on it
+          // re-share means the sharer is back
           leftByOthers.delete(e.missionId)
         } else {
           const on = joined.get(e.missionId) ?? new Set<string>()
@@ -67,7 +65,7 @@ export function scanSessionLog(logPath: string): SessionScan {
     missionId,
     sharedWithMe: sharedToMe.has(missionId),
     sharedWith: [...(joined.get(missionId) ?? [])],
-    // no sharedToMe gate: a pre-relog share only exists in the rotated-out log, the store knows
+    // ungated: pre-relog shares predate this log
     ownerLeft: leftByOthers.has(missionId) || undefined
   }))
 

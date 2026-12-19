@@ -20,22 +20,22 @@ const PATTERN_OBJECTIVE =
   /Added notification "New Objective: Deliver\s+\d+\/(\d+)\s+SCU of\s+(.+?)\s+to\s+(.+?)[:."].*?MissionId: \[([^\]]+)\]/
 const PATTERN_END_MISSION =
   /<EndMission>.*MissionId\[([^\]]+)\].*CompletionType\[(\w+)\](?:.*?Reason\[([^\]]+)\])?/
-// the completion notice carries the real id; the Awarded line right after it has an all-zero id
+// Awarded line's id is all zeros
 const PATTERN_COMPLETE =
   /Added notification "Contract Complete:\s*.*?"\s*\[[^\]]*\].*?MissionId: \[([^\]]+)\]/
 const PATTERN_AWARD = /Added notification "Awarded\s+([\d,]+)\s+aUEC/
-// who am I; PlayerLeft carries a geid and only the local one means the contract is gone
+// local geid's PlayerLeft ends the contract
 const PATTERN_IDENTITY = /<AccountLoginCharacterStatus_Character>.*?\bgeid (\d+)\b.*?\bname (\S+)/
 const PATTERN_VERSION = /> FileVersion: (\d+)\.(\d+)\./
-// shared = owner id only; joined/left = players on your contract
+// shared line only has the owner id
 const PATTERN_SHARED = /<MissionShared>.*ownerId\[([^\]]+)\].*missionId\[([^\]]+)\]/
 const PATTERN_JOINED = /<PlayerJoined>.*mission_id\s+([0-9a-f-]+)\s+-\s+player_id\s+(\d+)/
 const PATTERN_LEFT = /<PlayerLeft>.*mission_id\s+([0-9a-f-]+)\s+-\s+player_id\s+(\d+)/
-// fires on every zone crossing; 5.0 planets nest sector_ > cluster_ > location_
+// 5.0 nests sector_ > cluster_ > location_
 const PATTERN_ZONE = /<RequestLocationInventory>.*?Location\[([^\]\s(]+)(?:\s*\(([^)]*)\))?\]/
 const PATTERN_ZONE_AREA = /^(sector|cluster)_/i
 const PATTERN_SHARD = /<Join PU>.*?shard\[([^\]]+)\]|<Update Shard Id> New Shard Id: ([A-Za-z0-9_]+)/
-// only logged on leaving the pilot seat, never on sitting down
+// logged on leaving the seat only
 const PATTERN_PILOT_LEFT = /<Vehicle Control Flow>.*?Local client node \[\d+\] releasing control token for '([A-Za-z0-9_]+?)_\d+'/
 const PATTERN_QUIT = /CGame::OnDisconnected Client quitting game/
 
@@ -72,12 +72,11 @@ export interface MarkerEntry {
   generator: string
   contractName: string
   defId?: string
-  /** one CreateMarker line per objective, so these accumulate across lines */
+  /** one CreateMarker line per objective */
   dropoffs: MarkerPoint[]
   pickups: MarkerPoint[]
 }
 
-// mutates the markers map
 export function parseLine(line: string, markers: Map<string, MarkerEntry>): ParsedLine {
   let match: RegExpExecArray | null
 

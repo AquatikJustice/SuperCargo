@@ -1,4 +1,4 @@
-// from uexcorp api /vehicles, rebuild via UEX sync. snapshot 2026-06-20
+// uex snapshot 2026-06-20, rebuilt by UEX sync
 
 export interface ShipModule {
   id: string
@@ -8,11 +8,10 @@ export interface ShipModule {
 
 export interface Ship {
   name: string
-  /** max scu (hull plus all modules) */
+  /** hull plus all modules */
   scu: number
   uexId: number
   containerSizes: number[]
-  /** hull scu without modules */
   baseScu?: number
   modules?: ShipModule[]
   /** game class names, special editions included */

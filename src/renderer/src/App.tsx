@@ -16,7 +16,6 @@ import UpdateBanner from './components/UpdateBanner'
 import MessageBanner from './components/MessageBanner'
 import Toast from './components/Toast'
 
-// overlay window loads this bundle at #compact
 const IS_COMPACT = typeof window !== 'undefined' && window.location.hash.replace('#', '') === 'compact'
 
 export default function App(): React.ReactElement {
@@ -61,7 +60,7 @@ function MainApp(): React.ReactElement {
   return (
     <div
       style={{
-        // no outer glow, it shifts the apparent edge inward
+        // no outer glow, edge shifts inward
         position: 'fixed',
         inset: 0,
         display: 'flex',
@@ -70,7 +69,7 @@ function MainApp(): React.ReactElement {
         color: C.textBody,
         overflow: 'hidden',
         border: '2px solid rgba(255,210,30,0.6)',
-        // no glow box-shadow, re-rasterizes every resize frame and makes dragging crawl
+        // no glow shadow, resize drag crawls
         borderRadius: 18
       }}
     >

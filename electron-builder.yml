@@ -1,15 +1,4 @@
-# electron-builder configuration.
-#
-# Windows is built and published LOCALLY (no Actions minutes):
-#
-#     set GH_TOKEN=<personal access token with repo scope>   (PowerShell: $env:GH_TOKEN="...")
-#     npm run publish     # installer + portable + zip, uploaded to a draft release
-#     npm run dist        # same, without uploading
-#
-# Linux (AppImage) is built in CI on a version tag and uploaded to the same
-# draft release (.github/workflows/release-linux.yml). electron-updater reads
-# latest.yml / latest-linux.yml from the release assets to update both.
-#
+# windows builds locally, saves Actions minutes
 appId: space.supercargo.app
 productName: SuperCargo
 copyright: Copyright © 2026 Travis
@@ -18,54 +7,45 @@ directories:
   output: release
   buildResources: build
 
-# electron-vite emits the compiled app into out/
 files:
   - out/**/*
   - package.json
-  # the live window/taskbar icon is loaded at runtime from ../../resources/icon.png
-  # (relative to out/main); the exe + installer icon comes from build/icon.ico.
+  # window icon, loaded at runtime
   - resources/icon.png
-  # only the target's onnxruntime binaries; ${platform} is the build host
+  # ${platform} is the host, not target
   - '!node_modules/onnxruntime-node/bin/**'
   - 'node_modules/onnxruntime-node/bin/*/${os}*/${arch}/**'
 
-# Bundled UEX lists (ships, freight locations, commodities). Shipped as an offline
-# seed; the app refreshes them from the repo at launch. Copied to resources/data/uex
-# so dataSync.ts can read them via process.resourcesPath.
+# offline seed, refreshed from the repo
 extraResources:
   - from: data/uex
     to: data/uex
     filter:
       - '*.json'
-  # OCR language data, so tesseract.js never fetches it from a CDN
+  # so tesseract never hits a CDN
   - from: node_modules/@tesseract.js-data/eng/4.0.0_best_int
     to: tessdata
     filter:
       - eng.traineddata.gz
-  # CargOCR model, seeded into userData at startup
   - from: resources/ocr-model
     to: ocr-model
     filter:
       - '*.onnx'
       - charset.json
-  # the SDK licence requires its terms and our notice to travel with the converted schema
+  # licence must ship with the schema
   - from: src/main/gamefeed
     to: licenses/starcitizen-sdk
     filter:
       - LICENSE
       - NOTICE.md
 
-# tesseract.js loads its worker script + wasm core from disk at runtime; they
-# must live outside the asar archive or recognition fails in the packaged app.
+# tesseract worker + wasm need real files
 asarUnpack:
   - node_modules/tesseract.js/**
   - node_modules/tesseract.js-core/**
-  # onnxruntime-node ships native .node/.dll binaries that can't run from inside asar
+  # native binaries can't load from asar
   - node_modules/onnxruntime-node/**
 
-# --- Auto-update / publish target -------------------------------------------
-# Update owner/repo before the first publish. electron-updater uses this to
-# find latest.yml in the GitHub Release assets.
 publish:
   provider: github
   owner: AquatikJustice
@@ -73,7 +53,6 @@ publish:
   releaseType: draft
 
 win:
-  # native window capture, see native/wgc
   extraResources:
     - from: native/wgc/build/Release/wgc.node
       to: wgc.node
@@ -81,7 +60,6 @@ win:
     - target: nsis
       arch:
         - x64
-    # portable: single self-contained exe, no install. zip: unpacked folder.
     - target: portable
       arch:
         - x64
@@ -95,9 +73,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   shortcutName: SuperCargo
-  # 'always' recreates the desktop shortcut on every install AND update. Without
-  # it (default true), a silent auto-update's uninstall step removes the shortcut
-  # and the reinstall declines to recreate it, so the icon vanishes after updating.
+  # else silent updates lose the shortcut
   createDesktopShortcut: always
   artifactName: ${productName}-Setup-${version}.${ext}
 

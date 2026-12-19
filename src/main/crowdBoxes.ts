@@ -1,4 +1,3 @@
-// other players' box breakdowns, asked once per contract type every few hours
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
@@ -9,15 +8,13 @@ import { crowdConfig } from './uex'
 const FRESH_MS = 6 * 60 * 60 * 1000
 
 interface Cache {
-  /** keyed "game|contract" */
   asked: Record<string, { at: number; answers: Record<string, string> }>
-  /** the player's own fixes, they beat the crowd */
   own: Record<string, Record<string, string>>
 }
 
 let cache: Cache | null = null
 const inflight = new Map<string, Promise<Record<string, string>>>()
-// archive can re-fire on lifecycle quirks
+// archive can fire twice
 const voted = new Set<string>()
 
 const cacheFile = (): string => path.join(app.getPath('userData'), 'crowd-boxes.json')
@@ -52,13 +49,12 @@ function rpc(fn: string, body: unknown): Promise<Response> {
   })
 }
 
-// the edge cache first; Supabase only if it's down or turns the name away
 async function ask(game: string, contract: string, lookupUrl: string): Promise<Response> {
   if (lookupUrl) {
     try {
       const q = `game=${encodeURIComponent(game)}&contract=${encodeURIComponent(contract)}`
       const res = await fetch(`${lookupUrl}/box?${q}`, { signal: AbortSignal.timeout(8000) })
-      // an unmarked 429 is the account's daily quota, not this caller
+      // unmarked 429 is cloudflare's daily quota
       if (res.ok || (res.status === 429 && res.headers.has('x-box-limit'))) return res
     } catch (e) {
       console.warn('[crowd] edge lookup failed:', (e as Error).message)

@@ -1,5 +1,3 @@
-// shared between main and preload
-
 export const IPC = {
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
@@ -59,7 +57,6 @@ export const IPC = {
   messagesGet: 'messages:get',
   messageRead: 'messages:read',
 
-  // push events (main -> renderer)
   evtWatcherStatus: 'evt:watcher:status',
   evtGameState: 'evt:game:state',
   evtContractAccepted: 'evt:contract:accepted',
@@ -77,7 +74,7 @@ export const IPC = {
   evtWindowState: 'evt:window:state',
   evtOcrResult: 'evt:ocr:result',
   evtOcrStatus: 'evt:ocr:status',
-  evtOcrWait: 'evt:ocr:wait', // shared-accept capture waiting for the contract screen
+  evtOcrWait: 'evt:ocr:wait', // shared accept waiting on contract screen
   crewStart: 'crew:start',
   crewJoin: 'crew:join',
   crewLeave: 'crew:leave',
@@ -86,11 +83,11 @@ export const IPC = {
 
   evtManifestChanged: 'evt:manifest:changed', // saved by another window
   evtCompactState: 'evt:compact:state',
-  evtLoadingState: 'evt:loading:state', // main window's loading-mode step
-  evtCrewMirror: 'evt:crew:mirror', // what a crew member's main window shows
+  evtLoadingState: 'evt:loading:state',
+  evtCrewMirror: 'evt:crew:mirror',
   evtCrewMirrorAsk: 'evt:crew:mirrorAsk', // overlay just opened
-  evtCrewSnapshot: 'evt:crew:snapshot', // leader's run, for a crew member to render
-  evtCrewStatus: 'evt:crew:status', // crew link up/down
-  evtCrewMembers: 'evt:crew:members', // who's actually on the channel
-  evtSettings: 'evt:settings' // settings changed, keep the overlay in sync
+  evtCrewSnapshot: 'evt:crew:snapshot',
+  evtCrewStatus: 'evt:crew:status',
+  evtCrewMembers: 'evt:crew:members',
+  evtSettings: 'evt:settings'
 } as const

@@ -56,7 +56,6 @@ export default function BottomNav(): React.ReactElement {
 const FOOTER_H = 70
 
 function AttributionPanel(): React.ReactElement {
-  // hover slides badge up, reveals trademark
   const [logoOk, setLogoOk] = useState(true)
   const [hover, setHover] = useState(false)
   const row: React.CSSProperties = {

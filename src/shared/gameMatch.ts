@@ -1,25 +1,22 @@
-// game names to the app's rosters; no match = no fill
-
 import type { GameState, Location } from './types'
 import type { Ship } from './ships'
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
-/** a roster ship that carries cargo, or null */
 export function gameShip(g: GameState, ships: Ship[]): string | null {
   if (!g.ship) return null
   const cls = g.ship.cls.toLowerCase()
   const name = norm(g.ship.name ?? '')
-  // class first: editions carry their own names
+  // editions carry their own names
   const hit = ships.find((s) => s.classes?.some((c) => c.toLowerCase() === cls)) ?? (name ? ships.find((s) => norm(s.name) === name) : undefined)
   return hit && hit.scu > 0 ? hit.name : null
 }
 
 const untag = (s: string): string => s.replace(/\s*\([^)]*\)\s*$/, '')
-// log ids like Nyx_Levski carry the system up front
+// log names lead with the system
 const SYSTEM_PREFIX = /^(stanton|pyro|nyx|terra|magnus)\s+/i
 
-/** the deepest place on the path that's in the roster; exact names only */
+/** exact names only */
 export function gamePlace(g: GameState, locations: Location[]): string | null {
   const path = g.location?.path ?? []
   for (let i = path.length - 1; i >= 0; i--) {

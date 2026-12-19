@@ -11,7 +11,7 @@ type Drag =
   | { mode: 'resize'; mx: number; my: number; crop: CropRect }
   | null
 
-// crop as fractions so it survives resolution changes
+// fractions survive resolution changes
 export default function OcrCalibrator(): React.ReactElement {
   const crop = useStore((s) => s.settings.ocrCrop)
   const updateSettings = useStore((s) => s.updateSettings)
@@ -119,7 +119,7 @@ export default function OcrCalibrator(): React.ReactElement {
             userSelect: 'none',
             border: `1px solid ${C.line}`,
             lineHeight: 0,
-            // clip the 9999px dimming shadow to the preview
+            // clips the 9999px dimming shadow
             overflow: 'hidden'
           }}
         >

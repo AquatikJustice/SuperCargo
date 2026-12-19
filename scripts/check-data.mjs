@@ -24,7 +24,7 @@ const sha = (t) => createHash('sha256').update(t).digest('hex')
 const read = (f) => readFileSync(join(dir, f), 'utf8')
 const write = (f, j) => writeFileSync(join(dir, f), JSON.stringify(j, null, 2) + '\n')
 
-// app's own grid code, same answer users get
+// same grid code the app runs
 const out = await build({
   stdin: {
     contents: `export * from './src/shared/cargoGrids'

@@ -1,5 +1,3 @@
-// refresh bundled uex lists, no update
-
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as crypto from 'node:crypto'
@@ -94,7 +92,7 @@ export async function refreshFromRepo(): Promise<DataSyncResult> {
     if (have === want) continue
 
     const body = await fetchText(`${RAW_BASE}/${s.repo}`)
-    // a bad hash or truncated download lands here too
+    // catches truncated downloads too
     let ok = !!body && sha256(body) === want
     if (ok) {
       try {

@@ -1,5 +1,3 @@
-// nothing unless the player turned the feed on; Game.log only fills its gaps
-
 import { EventEmitter } from 'node:events'
 import { GameFeed } from './gameFeed'
 import type { LogGameEvent } from './logParser'
@@ -9,7 +7,7 @@ const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
 export class GameInfo extends EventEmitter {
   readonly feed = new GameFeed()
-  // a site from the log holds until the next sector_/cluster_ line takes you out of it
+  // sticks until the next sector_/cluster_ line
   private site?: GamePlace & { at: number }
   private ship?: { cls: string; at: number }
   private shard?: string
@@ -49,7 +47,7 @@ export class GameInfo extends EventEmitter {
     if (f.path?.length) {
       const path = [...f.path]
       const site = this.site
-      // feed stops at the planet for outposts, a later log site nests under it
+      // feed stops at planet for outposts
       if (site && site.at >= (f.pathAt ?? 0) && !path.some((p) => p.id === site.id || norm(p.name) === norm(site.name))) {
         path.push({ id: site.id, name: site.name })
       }

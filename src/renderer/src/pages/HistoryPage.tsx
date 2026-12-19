@@ -15,7 +15,7 @@ const STATUS_COLOR: Record<HistoryStatus, string> = {
 
 type Filter = 'all' | 'completed'
 
-// prefer the game's logged award over the reward estimate
+// game-logged award beats the estimate
 const netPayout = (h: HistoryEntry): number => h.actualPayout ?? h.payout
 
 function fmtDate(iso: string): string {
@@ -179,7 +179,6 @@ function downloadJson(name: string, json: string): void {
 
 function exportRun(group: RunGroupData): void {
   const replays = group.entries.map((e) => e.replay).filter((r): r is NonNullable<typeof r> => !!r)
-  // inputs from the fullest snapshot
   let ctx = replays[0]
   for (const r of replays) if (r.order.length > (ctx?.order.length ?? -1)) ctx = r
   const doc = {

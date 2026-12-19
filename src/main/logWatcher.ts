@@ -1,5 +1,3 @@
-// tails Game.log, resets on rotation
-
 import { EventEmitter } from 'node:events'
 import * as fs from 'node:fs'
 import { parseGameLine, parseLine, type LogGameEvent, type MarkerEntry } from './logParser'
@@ -117,7 +115,6 @@ export class LogWatcher extends EventEmitter {
 
     if (rotated) {
       if (this.fd !== null) {
-        // rotated mid-session, reset parser state
         this.closeFd()
         this.markers.clear()
         this.lastCompleteId = ''
@@ -131,7 +128,7 @@ export class LogWatcher extends EventEmitter {
       this.lastIno = st.ino || null
       this.buffer = ''
       if (this.firstOpen) {
-        // skip existing content, but the login identity sits at the top and left-events need it
+        // left events need the login geid
         this.primeIdentity(st.size)
         this.primeGame(st.size)
         this.position = st.size
@@ -172,7 +169,6 @@ export class LogWatcher extends EventEmitter {
     }
   }
 
-  // the tail starts at EOF, so the login block is never replayed; grab the geid from the head once
   private primeIdentity(size: number): void {
     if (this.fd === null) return
     try {
@@ -187,11 +183,11 @@ export class LogWatcher extends EventEmitter {
         }
       }
     } catch {
-      /* left-events fall back to undefined isLocal */
+      /* isLocal stays undefined */
     }
   }
 
-  // where you are and what you flew sit earlier in the log than the tail starts
+  // location and ship predate the tail
   private primeGame(size: number): void {
     if (this.fd === null) return
     const chunk = Buffer.alloc(4 << 20)
@@ -210,7 +206,7 @@ export class LogWatcher extends EventEmitter {
         }
       }
     } catch {
-      /* the live tail fills it in */
+      /* tail catches up */
     }
   }
 

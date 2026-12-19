@@ -145,7 +145,6 @@ function contractNeedsOcr(c: HaulingContract): boolean {
   return !c.boxSizeConfirmed || pickupUnknown || c.objectives.some((o) => isSystemDestination(o.destination))
 }
 
-// commodity-level override wins over the contract-wide size
 function objectiveBoxSize(c: HaulingContract, commodity: string): number {
   return c.commodityBoxSizes?.[commodity.trim().toLowerCase()] ?? c.maxBoxSize
 }
@@ -158,7 +157,7 @@ function makeLogContract(e: ContractAcceptedEvent, refIndex: number): HaulingCon
     haulType: '',
     pickup: '',
     reward: 0,
-    // 16 default, fixed via ocr/manual
+    // placeholder until ocr or manual
     maxBoxSize: e.maxBoxSize ?? 16,
     boxSizeConfirmed: e.maxBoxSize != null || e.commodityBoxSizes != null,
     acceptedAt: e.acceptedAt,
@@ -184,7 +183,7 @@ function voteBoxes(c: HaulingContract, status: HistoryStatus): void {
   if (lines.length) window.supercargo.crowdVote({ game: c.gameVersion, contract: c.contractName, missionId: c.id, status, lines })
 }
 
-// 4.10 fixed the spawn bug, undo the collapse
+// 4.10 fixed the spawn bug
 function uncollapsePickups(c: HaulingContract): HaulingContract {
   type Collapsed = DeliveryObjective & { originalPickups?: string[] }
   if (!c.objectives.some((o) => (o as Collapsed).originalPickups)) return c
@@ -204,7 +203,7 @@ interface StoreState {
   showBoxMath: boolean
   settings: AppSettings
   watcher: WatcherStatus
-  /** live, this PC only: never persisted, mirrored or sent to crew */
+  /** never persisted or sent to crew */
   game: GameState
   gameStart: string
   runId: string
@@ -214,7 +213,7 @@ interface StoreState {
   stopOrder: string[]
   /** empty = solver picks start */
   startLocation: string
-  /** where the last pickup/turn-in happened; the router plans from here */
+  /** last pickup/turn-in spot, router starts here */
   currentLocation: string
   /** null = live plan */
   layout: CargoLayout | null
@@ -223,25 +222,23 @@ interface StoreState {
   routeSig: string
   /** manual drag sets false */
   isRouteAuto: boolean
-  /** boxes overloaded off-grid this run, keyed by objectiveId#slot */
+  /** off-grid boxes, objectiveId#slot */
   looseBoxes: string[]
-  /** where each off-grid box sits in the virtual pane, keyed by objectiveId#slot */
+  /** off-grid pane spots, objectiveId#slot */
   looseSpots: Record<string, ManualPlacement>
-  /** pickupKey each box went loose at, so a rewind past that step un-stashes it, keyed by objectiveId#slot */
+  /** rewinding past this un-stashes the box */
   looseAt: Record<string, string>
-  /** objectiveIds the user pushed to a later trip ("come back for it") */
   deferredObjectives: string[]
-  /** objectiveIds grabbed early at a node's first visit to skip the return */
+  /** taken on first visit, skips the return */
   grabbedObjectives: string[]
-  /** merged pickups, objectiveId@nodeKey to the visit they load at */
+  /** objectiveId@nodeKey to visit */
   visitPins: Record<string, number>
-  /** route was auto before the first merge */
   autoBeforeMerge: boolean
-  /** parked Stor-All crates, keyed by ship */
+  /** keyed by ship */
   storAlls: Record<string, StorAllCrate[]>
-  /** missionIds dismissed by the user, kept so scan-session won't re-import them */
+  /** so scans don't re-import them */
   dismissedMissions: string[]
-  /** contracts a session scan found but that aren't reviewed into the list yet */
+  /** found by scan, not reviewed yet */
   scanQueue: ScannedContract[]
   scanReviewOpen: boolean
   crew: CrewState
@@ -265,21 +262,18 @@ interface StoreState {
 
   ocrStatus: 'idle' | 'capturing' | 'recognizing'
   ocrResult: OcrResult | null
-  /** capture is holding for a shared contract's screen */
+  /** holding for a shared contract's screen */
   ocrWait: OcrWaitState | null
   ocrEngine: OcrEngineInfo | null
 
-  // overlays
   captureOpen: boolean
-  /** capture adds to this contract */
   captureTargetId: string | null
   compactOpen: boolean
-  /** transient toast, e.g. a new contract folded into the route */
   notice: string | null
 
   // survives leaving the grid page
   loadingActive: boolean
-  /** boxes aboard, locked where they were loaded; keyed by objectiveId#slot */
+  /** aboard boxes, locked where loaded */
   loadedPins: Record<string, LoadedPin>
   loadingIdx: number
   /** frozen so turn-ins keep steps */
@@ -291,7 +285,7 @@ interface StoreState {
 
   setView: (view: ViewId) => void
   setLoadingActive: (v: boolean | ((p: boolean) => boolean)) => void
-  /** leave loading mode and wipe the whole walk (pins, index, frozen steps/boxes, decisions) */
+  /** also wipes the whole walk */
   exitLoading: () => void
   setLoadingIdx: (v: number | ((p: number) => number)) => void
   setLoadingSteps: (v: LoadingStep[] | null | ((p: LoadingStep[] | null) => LoadingStep[] | null)) => void
@@ -301,7 +295,7 @@ interface StoreState {
   openCapture: (targetId?: string) => void
   startCrew: () => Promise<void>
   joinCrew: (code: string) => Promise<void>
-  /** leader ends it for everyone, member just walks out */
+  /** leader leaving ends it for everyone */
   leaveCrew: () => Promise<void>
   rescanContract: (id: string) => void
   closeCapture: () => void
@@ -310,7 +304,6 @@ interface StoreState {
 
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>
 
-  // manifest mutations
   addManualContract: (input: ManualContractInput) => void
   addObjectivesToContract: (
     contractId: string,
@@ -323,9 +316,9 @@ interface StoreState {
   fileCompleted: (id: string) => void
   setContractStatus: (id: string, status: HaulingContract['status']) => void
   resetRouteToAuto: () => void
-  /** re-plan, same stop order */
+  /** keeps stop order */
   replan: () => void
-  /** the walk went back to this stop */
+  /** walk went back to this stop */
   setCurrentLocation: (nodeKey: string) => void
   toggleObjectiveDelivered: (contractId: string, objectiveId: string) => void
   lockLayout: (boxes: FrozenBox[]) => void
@@ -333,7 +326,6 @@ interface StoreState {
   turnInDestination: (
     entries: Array<{ contractId: string; objectiveId: string; deliveredScu: number }>
   ) => void
-  /** undo a soft turn-in */
   unmarkTurnIn: (objectiveIds: string[]) => void
   setPickedUp: (contractId: string, objectiveId: string, pickupKey: string, picked: boolean) => void
   clearAllPickedUp: () => void
@@ -342,7 +334,7 @@ interface StoreState {
   dismissNotice: () => void
   notify: (text: string) => void
   setObjectiveScu: (contractId: string, objectiveId: string, scuAmount: number) => void
-  /** override the box breakdown the game actually gave you; sums to the new scu */
+  /** game's real breakdown, sets the new scu */
   setObjectiveBoxes: (contractId: string, objectiveId: string, boxes: BoxAllocation[]) => void
   /** maxBoxSize change re-boxes everything */
   editContract: (
@@ -365,11 +357,9 @@ interface StoreState {
   ) => void
   /** route step indices; moves the whole card */
   reorderStops: (from: number[], to: number[]) => void
-  /** pin pickups to step `at`'s visit of nodeKey */
   mergePickups: (nodeKey: string, at: number, objectiveIds: string[]) => void
-  /** what a merge would do to the grid and the route */
   probeMerge: (nodeKey: string, at: number, ids: string[], anchors: string[]) => Promise<MergeProbe | null>
-  /** the whole merge if clean, else what seats */
+  /** whole merge if clean, else what seats */
   planMerge: (nodeKey: string, at: number, ids: string[], anchors: string[]) => Promise<MergePick | null>
   splitPickups: (keys: string[]) => void
   setStartLocation: (loc: string) => void
@@ -380,34 +370,32 @@ interface StoreState {
   addStorAll: (crate: StorAllCrate) => void
   moveStorAll: (id: string, crate: StorAllCrate) => void
   removeStorAll: (id: string) => void
-  /** lock freshly loaded boxes at the spot the plan gave them */
+  /** pinned where the plan put them */
   addLoadedPins: (pins: Record<string, LoadedPin>) => void
   clearLoadedPin: (key: string) => void
-  /** push an objective to a later trip, or bring it back */
   setObjectiveDeferred: (objectiveId: string, deferred: boolean) => void
   setObjectiveGrabbed: (objectiveId: string, grabbed: boolean) => void
-  /** forget every mid-walk decision: come-back deferrals and off-grid stashes */
+  /** deferrals and off-grid stashes */
   resetWalkDecisions: () => void
   startNewRun: () => void
 
-  // history
   updateHistoryReward: (id: string, reward: number) => void
   clearHistory: () => void
   deleteRun: (runId: string) => void
 
   checkForUpdates: () => Promise<void>
 
-  /** pull active contracts from the log into the review queue; returns queued count */
+  /** queues log contracts for review, returns count */
   scanSession: () => Promise<number>
   openScanReview: () => void
   closeScanReview: () => void
-  /** commit a scanned mission to the manifest as-is with the chosen box size */
+  /** as-is, skips OCR */
   addScanItem: (missionId: string, maxBoxSize: number) => void
-  /** commit a scanned mission then open OCR capture to fill its details */
+  /** adds then opens OCR capture */
   scanItemDetails: (missionId: string) => void
-  /** drop from the queue for now; a later scan will re-offer it */
+  /** a later scan re-offers it */
   skipScanItem: (missionId: string) => void
-  /** drop it and remember not to re-import it */
+  /** never re-imported */
   dismissScanItem: (missionId: string) => void
 
   runOcr: () => Promise<void>
@@ -423,7 +411,6 @@ function nextOrder(contracts: HaulingContract[], prevOrder: string[]): string[] 
   return destinationsInOrder(contracts, prevOrder)
 }
 
-// guards re-binding on repeat init
 let listenersBound = false
 // unsubscribes, for HMR teardown
 let listenerSubs: Array<() => void> = []
@@ -442,10 +429,8 @@ if (import.meta.hot) {
   })
 }
 
-// member's own run, parked during a crew
 const NO_CREW: CrewState = { role: null, code: '', connected: false, lastAt: 0, members: [] }
 
-// the only actions a crew member keeps
 const MEMBER_OK = new Set([
   'init',
   'setView',
@@ -463,7 +448,7 @@ const MEMBER_OK = new Set([
   'checkForUpdates',
   'clearOcr',
   'refreshOcrEngine',
-  // their own history, not the crew's run
+  // own history, not the crew's run
   'updateHistoryReward',
   'clearHistory',
   'deleteRun'
@@ -495,7 +480,7 @@ function planSig(doc: ManifestDoc): string {
   return JSON.stringify([doc.order, doc.stopOrder, objectives, steps, boxes, doc.loose, doc.looseSpots, doc.deferred, doc.grabbed, doc.pins, doc.storAlls])
 }
 
-// only a sideways shift is a hand move
+// only a sideways shift counts
 function pinsMoved(prev: Record<string, LoadedPin>, next: Record<string, LoadedPin>): boolean {
   return Object.entries(next).some(([key, p]) => {
     const q = prev[key]
@@ -506,14 +491,14 @@ function pinsMoved(prev: Record<string, LoadedPin>, next: Record<string, LoadedP
 let crewPlan = ''
 let crewPins: Record<string, LoadedPin> = {}
 let leaderIdx: number | null = null
-// 0.9 leaders send no route, members solve their own
+// 0.9 leaders send no route
 let leaderRoute = false
 
 let preCrew: { doc: ManifestDoc; loadingActive: boolean; loadingIdx: number; settings: AppSettings } | null = null
 
 export const useStore = create<StoreState>((set, get, api) => {
   let facesSeen = ''
-  // markup for the ship mid-load waits until the load ends
+  // mid-load markup waits till load ends
   let heldFaces: ShipMarkup[] | null = null
   const applyFaces = (faces: ShipMarkup[], syncedAt: string): void => {
     const st = get()
@@ -537,7 +522,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     pushCrew()
   }
 
-  // a step forward writes several times, send once
+  // step writes several times, send once
   let crewTimer: ReturnType<typeof setTimeout> | null = null
   let crewCache: { key: unknown[]; plan: Promise<CrewPlan | undefined> } | null = null
   const planForCrew = (s: StoreState): Promise<CrewPlan | undefined> => {
@@ -578,9 +563,9 @@ export const useStore = create<StoreState>((set, get, api) => {
       crewTimer = null
       const cur = get()
       const ship = cur.settings.activeShip
-      // members never solve; sig and game start stay here
+      // members never solve
       const { routeSig: _sig, gameStart: _at, ...doc } = manifestDoc()
-      // boxes already carry the answers, every byte here is egress
+      // boxes already carry these, egress
       const manifest = { ...doc, contracts: doc.contracts.map(({ crowdBoxes: _c, ...c }) => c) }
       const snap = {
         leader: cur.settings.crewName || 'Leader',
@@ -594,10 +579,10 @@ export const useStore = create<StoreState>((set, get, api) => {
         appVersion: cur.appVersion,
         gridFacesHash: cur.gridFacesSyncedAt
       }
-      // worker answers in order, so revs stay in order
+      // worker answers in order, revs stay ordered
       void planForCrew(cur).then(async (full) => {
         if (get().crew.role !== 'leader') return
-        // only the half the grid shows right now
+        // only the half the grid shows
         const plan = full && (cur.loadingActive ? (full.pack ? { ...full, plan: [] } : full) : { ...full, pack: null })
         const ok = await window.supercargo.publishCrew({ ...snap, plan })
         set((p) => ({ crew: { ...p.crew, connected: ok, lastAt: ok ? Date.now() : p.crew.lastAt } }))
@@ -605,7 +590,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     }, 400)
   }
 
-  // overlay has no crew link of its own
+  // overlay has no crew link
   const mirrorOverlay = (member: boolean): void => {
     if (isCompactWindow) return
     const st = get()
@@ -662,7 +647,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     if (!contracts.length) layout = null
     else if (layout?.locked) layout = reconcileLayout(contracts, layout, holdGrids())
     set({ contracts, order: nextOrd, layout })
-    // empty manifest ends the walk, else stale stops linger on the grid + overlay
+    // stale stops would linger on grid + overlay
     if (!contracts.length && get().loadingSteps) {
       set({ loadingActive: false, loadingSteps: null, loadingBoxes: null, loadingIdx: 0, loadedPins: {} })
     }
@@ -673,7 +658,7 @@ export const useStore = create<StoreState>((set, get, api) => {
   const isCompactWindow =
     typeof window !== 'undefined' && window.location.hash.replace('#', '') === 'compact'
 
-  // once per contract; main caches each type for hours
+  // main caches each type for hours
   const askCrowd = (c: HaulingContract): void => {
     if (isCompactWindow || !c.gameVersion || !c.contractName || c.crowdBoxes) return
     void window.supercargo.crowdBoxes(c.gameVersion, c.contractName).then((answers) => {
@@ -703,7 +688,7 @@ export const useStore = create<StoreState>((set, get, api) => {
 
   let rerouteTimer: ReturnType<typeof setTimeout> | null = null
   let forceNext = false
-  // stop baseline from before it joined (objectives arrive later)
+  // pre-join stop count, objectives land later
   let notifyAdd: { id: string; baseStops: number } | null = null
   const announce = (id: string): void => {
     notifyAdd = { id, baseStops: get().route?.stopKeys.length ?? 0 }
@@ -712,7 +697,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     pickups: new Set(c.objectives.flatMap((o) => (o.pickups?.length ? o.pickups : [c.pickup]))).size,
     deliveries: new Set(c.objectives.map((o) => o.destination)).size
   })
-  // aboard cargo: plan its delivery, never re-pickup
+  // plan delivery, never re-pickup
   const aboardNow = (active: HaulingContract[]): Set<string> => {
     const aboard = new Set<string>()
     for (const c of active)
@@ -784,7 +769,6 @@ export const useStore = create<StoreState>((set, get, api) => {
     const { route, stopOrder, visitPins } = get()
     return route ? mergeOrder(route, stopOrder, visitPins, nodeKey, at, objectiveIds) : null
   }
-  // solves and merge checks stay off the ui thread
   let routeWorker: Worker | null = null
   let routeSeq = 0
   let askSeq = 0
@@ -807,7 +791,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         if (e.data.error !== undefined) reject(new Error(e.data.error))
         else resolve(e.data.result as T)
       }
-      // a worker that never loads only says so here
+      // load failures only surface here
       const onError = (e: ErrorEvent): void => {
         done()
         if (routeWorker === worker) routeWorker = null
@@ -822,7 +806,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     startOf(s), s.currentLocation, s.isRouteAuto, s.stopOrder, s.visitPins, s.deferredObjectives,
     s.grabbedObjectives, s.looseBoxes, s.looseAt, s.storAlls
   ]
-  // ticks, turn-ins, position, stashes and data syncs leave the route alone
+  // ticks and syncs leave the route alone
   const routeSig = (s: StoreState): string => {
     const ship = s.settings.activeShip
     const installed = s.settings.installedModules[ship] ?? []
@@ -837,16 +821,15 @@ export const useStore = create<StoreState>((set, get, api) => {
   }
   const doReroute = async (seed?: string[], force = false): Promise<void> => {
     const asked = get()
-    // members show the leader's route
     if (asked.crew.role === 'member' && leaderRoute) return
     const sig = routeSig(asked)
-    // gate before the bump, or a data sync cancels a forced solve in flight
+    // gate first, else syncs cancel forced solves
     if (!force && asked.route && asked.routeSig === sig) return
     const id = ++routeSeq
     const { contracts, isRouteAuto, stopOrder, visitPins } = asked
     let plan: RoutePlan | null
     try {
-      // seed (restore) pins order; else manual keeps, auto re-solves
+      // a restore seed pins the order
       const args = routeArgs(asked, seed !== undefined ? seed : isRouteAuto ? undefined : stopOrder, visitPins)
       plan = await askWorker<RoutePlan | null>((ask) => ({ id: ask, args }))
     } catch (e) {
@@ -858,13 +841,13 @@ export const useStore = create<StoreState>((set, get, api) => {
       if (force && rerouteTimer) forceNext = true
       return
     }
-    // inputs moved mid-solve; a stale order would clobber them
+    // inputs moved mid-solve
     const was = routeInputs(asked)
     if (routeInputs(get()).some((v, i) => v !== was[i])) return doReroute(seed === undefined ? undefined : get().stopOrder, force)
     set({ route: plan, routeSig: sig })
     if (notifyAdd && !isCompactWindow) {
       const c = contracts.find((x) => x.id === notifyAdd!.id)
-      // objectives arrive after the accept; wait, don't announce 0/0
+      // objectives land later, don't announce 0/0
       if (!c) {
         notifyAdd = null
       } else if (c.objectives.length) {
@@ -881,7 +864,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     const patch: Partial<StoreState> = {}
     const order = nextOrder(cur.contracts, plan.destOrder)
     if (order.length !== cur.order.length || order.some((d, i) => d !== cur.order[i])) patch.order = order
-    // auto adopts distinct stops, the walker places return visits
+    // the walker places return visits
     const keys = [...new Set(plan.stopKeys)]
     if (isRouteAuto && (keys.length !== cur.stopOrder.length || keys.some((k, i) => k !== cur.stopOrder[i])))
       patch.stopOrder = keys
@@ -899,15 +882,15 @@ export const useStore = create<StoreState>((set, get, api) => {
     }, 250)
   }
 
-  // share events that beat the accept wait here for the contract
+  // shares that beat the accept
   const pendingShare = new Map<string, ShareEvent[]>()
   const applyShare = (c: HaulingContract, e: ShareEvent): HaulingContract => {
-    // a fresh share push means the sharer is (back) on it
+    // fresh share push, sharer is back
     if (e.kind === 'shared') {
       return c.sharedWithMe && !c.sharerLeft ? c : { ...c, sharedWithMe: true, sharerLeft: undefined }
     }
     let out = c
-    // someone ELSE left a contract shared to us: the mission survives, the split doesn't
+    // sharer left: mission survives, split doesn't
     if (e.kind === 'left' && e.isLocal === false && c.sharedWithMe && !c.sharerLeft) {
       out = { ...out, sharerLeft: true }
     }
@@ -947,7 +930,6 @@ export const useStore = create<StoreState>((set, get, api) => {
     void window.supercargo.saveHistory({ entries })
   }
 
-  // bake soft turn-ins into delivery
   const finalizeDelivery = (contract: HaulingContract): HaulingContract => ({
     ...contract,
     objectives: contract.objectives.map((o) =>
@@ -957,14 +939,12 @@ export const useStore = create<StoreState>((set, get, api) => {
     )
   })
 
-  // newest first, deduped by id
   const archive = (contract: HaulingContract, status: HistoryStatus): void => {
     voteBoxes(contract, status)
-    // abandons stay out of history: rerolling contracts for a better offer is normal play
+    // rerolling for better offers is normal
     if (status === 'abandoned') return
     const s = get()
     const entry = toHistoryEntry(contract, status, s.runId, new Date().toISOString())
-    // snapshot inputs for replay
     entry.replay = {
       ship: s.settings.activeShip,
       installedModules: s.settings.installedModules[s.settings.activeShip] ?? [],
@@ -1007,7 +987,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     if (!contract) return
     archive(contract, status)
     commit(contracts.filter((c) => c.id !== id))
-    // its stops drop out, the rest keep their order
+    // rest of the stops keep their order
     scheduleReroute(get().stopOrder)
   }
   const queueEnd = (missionId: string, status: HistoryStatus): void => {
@@ -1016,7 +996,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     abandonTimer = setTimeout(flushEnds, ABANDON_COALESCE_MS)
   }
 
-  // fires only if OCR never returns; a real result cancels it so review isn't rushed
+  // safety net if OCR never returns
   let captureNetTimer: ReturnType<typeof setTimeout> | null = null
   const clearCaptureNet = (): void => {
     if (captureNetTimer) clearTimeout(captureNetTimer)
@@ -1027,7 +1007,6 @@ export const useStore = create<StoreState>((set, get, api) => {
     captureNetTimer = setTimeout(() => resolvePending(missionId), 45000)
   }
 
-  // release pending-ocr holds
   const resolvePending = (missionId?: string): void => {
     const { contracts } = get()
     let changed = false
@@ -1042,7 +1021,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     })
     if (changed) {
       commit(next)
-      // a single held contract just cleared capture and joins the route now
+      // single cleared contract joins the route now
       if (resolvedId) announce(resolvedId)
       scheduleReroute()
     }
@@ -1054,14 +1033,14 @@ export const useStore = create<StoreState>((set, get, api) => {
     if (!queue.length) set({ scanReviewOpen: false })
   }
 
-  // move a reviewed scan item into the live manifest, mirroring a fresh log accept
+  // mirrors a fresh log accept
   const commitScanContract = (
     item: ScannedContract,
     opts: { maxBoxSize?: number; boxSizeConfirmed?: boolean; pendingOcr?: boolean }
   ): void => {
     const { contracts, runId, history } = get()
     if (contracts.some((c) => c.id === item.accepted.missionId)) return
-    // first contract of an empty manifest starts a new trip
+    // empty manifest = fresh trip
     if (contracts.length === 0) {
       set({ runId: newRunId([runId, ...history.map((h) => h.runId)]), loadingActive: false, loadingIdx: 0 })
     }
@@ -1076,7 +1055,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       )
     })
     contract.objectives = applyMarkerBackfill([contract], get().locations)[0].objectives
-    // non-pending scan = final set; pending settles after OCR
+    // pending ones settle after OCR
     if (!opts.pendingOcr) contract.objectivesSettled = true
     commit([...contracts, opts.pendingOcr ? { ...contract, pendingOcr: true } : contract])
     if (!opts.pendingOcr) announce(contract.id)
@@ -1174,7 +1153,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         .filter((c) => c.status === 'active')
         .map((c) => (c.pendingOcr ? { ...c, pendingOcr: false } : c))
         .map(uncollapsePickups)
-        // settle already-resolved legacy contracts (no bare "X System" dest left)
+        // legacy contracts with no bare-system dest
         .map((c) =>
           c.objectivesSettled == null && c.objectives.length > 0 && !c.objectives.some((o) => isSystemDestination(o.destination))
             ? { ...c, objectivesSettled: true }
@@ -1183,7 +1162,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       // markers name stops the collapse dropped
       const restored = applyMarkerBackfill(active, locRoster?.locations ?? [])
       const ended = manifest.contracts.filter((c) => c.status !== 'active')
-      // one-time sweep of entries recorded before abandons stopped counting
+      // old entries counted abandons
       let history = historyDoc.entries.filter((h) => h.status !== 'abandoned')
       const purged = history.length !== historyDoc.entries.length
       if (purged) persistHistory(history)
@@ -1226,7 +1205,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         storAlls: manifest.storAlls ?? {},
         dismissedMissions: manifest.dismissed ?? [],
         loadedPins: manifest.loadedPins ?? {},
-        // restore the exact frozen plan so aboard cargo keeps its load steps
+        // aboard cargo keeps its load steps
         loadingActive: active.length ? (manifest.loadingActive ?? false) : false,
         loadingIdx: manifest.loadingIdx ?? 0,
         loadingSteps: active.length ? (manifest.loadingSteps ?? null) : null,
@@ -1245,10 +1224,10 @@ export const useStore = create<StoreState>((set, get, api) => {
         gridFacesSyncedAt: faceRoster?.syncedAt ?? '',
         ready: true
       })
-      // rebuild in the saved order, don't re-optimize
+      // saved order, don't re-optimize
       void doReroute(get().stopOrder)
 
-      // bind once; a remount calls init again
+      // bind once, remount calls init again
       if (listenersBound) return
       listenersBound = true
 
@@ -1257,11 +1236,11 @@ export const useStore = create<StoreState>((set, get, api) => {
       }))
       track(window.supercargo.onLocations((r) => {
         set({ locations: r.locations, locationsSyncedAt: r.syncedAt })
-        // markers may have arrived before the roster; recover any bare-system drops now
+        // markers can beat the roster
         const cur = get().contracts
         const bf = applyMarkerBackfill(cur, r.locations)
         if (bf !== cur) commit(bf)
-        // new coords alone aren't a wrench; a recovered drop is
+        // only a recovered drop re-optimizes
         scheduleReroute(bf !== cur ? undefined : get().stopOrder)
       }))
       track(window.supercargo.onCommodities((r) => {
@@ -1284,12 +1263,12 @@ export const useStore = create<StoreState>((set, get, api) => {
       void window.supercargo.getGameState().then(onGame)
       track(window.supercargo.onUpdate((u) => set({ update: u })))
       track(window.supercargo.onContractAccepted((e: ContractAcceptedEvent) => {
-        // a member's own log can't touch the leader's run
+        // member's log can't touch the leader's run
         if (get().crew.role === 'member') return
         const { contracts, dismissedMissions } = get()
         // dedup relog re-emits
         if (contracts.some((c) => c.id === e.missionId)) return
-        // the user dismissed this one; the log keeps re-offering it, so keep ignoring
+        // log keeps re-offering dismissed ones
         if (dismissedMissions.includes(e.missionId)) return
         // empty manifest = fresh trip
         if (contracts.length === 0) {
@@ -1300,13 +1279,13 @@ export const useStore = create<StoreState>((set, get, api) => {
         const willOcr = get().settings.ocrAutoCapture && contractNeedsOcr(contract)
         // hold until capture resolves
         commit([...contracts, willOcr ? { ...contract, pendingOcr: true } : contract])
-        // OCR-held contracts announce themselves when they resolve, not now
+        // held ones announce on resolve
         if (!willOcr) announce(contract.id)
         scheduleReroute()
         askCrowd(contract)
-        // share then accept: not on the contract screen yet
+        // shared accept: not on contract screen yet
         const sharedAccept = (pendingShare.get(e.missionId) ?? []).some((s) => s.kind === 'shared')
-        // a MissionShared/PlayerJoined that beat the accept applies now
+        // shares that beat the accept apply now
         drainShare(contract.id)
         if (willOcr) {
           // open capture so the wait shows
@@ -1331,13 +1310,12 @@ export const useStore = create<StoreState>((set, get, api) => {
         const idx = contracts.findIndex((c) => c.id === e.missionId)
         if (idx < 0) return
         const c = contracts[idx]
-        // once settled, ignore re-logged objectives (cross-system ones dupe)
+        // re-logged cross-system objectives dupe
         if (c.objectivesSettled) return
         const { locations, commodities } = get()
         const destination = resolveLogLocation(e.destination, locations)
         const commodity = commodityName(e.commodity, commodities)
-        // key on scu too, so same commodity+dest can register twice (#27); exact re-emits still dedup
-        // resolve stored ones too, else a re-emit against an old verbose row dupes
+        // scu in key (#27); resolve old rows too
         const ek = `${commodity.toLowerCase()}|${destination.toLowerCase()}|${e.scuAmount}`
         const exists = c.objectives.some(
           (o) =>
@@ -1348,10 +1326,10 @@ export const useStore = create<StoreState>((set, get, api) => {
           ...c.objectives,
           makeObjective({ commodity, scuAmount: e.scuAmount, destination }, objectiveBoxSize(c, commodity))
         ]
-        // a bare-system drop can often be recovered from the dropoff marker coords, no screenshot needed
+        // marker coords can recover bare-system drops
         const withCoords = applyMarkerBackfill([{ ...c, objectives }], get().locations)[0]
         const newDest = withCoords.objectives[withCoords.objectives.length - 1].destination
-        // cross-system deliveries log only the system name; OCR reads the real station off the contract screen
+        // cross-system drops log only the system
         const wantsOcr = get().settings.ocrAutoCapture && isSystemDestination(newDest) && !c.pendingOcr
         const updated = [...contracts]
         updated[idx] = { ...withCoords, pendingOcr: c.pendingOcr || wantsOcr }
@@ -1402,7 +1380,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         leaderIdx = snap.loadingIdx
         leaderRoute = snap.markup !== undefined
         if (snap.markup && pinShipMarkup(snap.markup)) set((p) => ({ gridFacesRev: p.gridFacesRev + 1 }))
-        // leader's ship is newer than our data
+        // leader's ship newer than local data
         if (!gridsFor(snap.ship).length && !askedFor.has(snap.ship)) {
           askedFor.add(snap.ship)
           void window.supercargo.refreshData()
@@ -1428,7 +1406,7 @@ export const useStore = create<StoreState>((set, get, api) => {
           loadingSteps: doc.loadingSteps ?? null,
           loadingBoxes: doc.loadingBoxes ?? null,
           loadingActive: snap.loadingIdx !== null,
-          // off-step members stay put unless the plan changed
+          // off-step members stay put unless plan changed
           loadingIdx:
             changed || st.loadingIdx === lastLeaderIdx
               ? snap.loadingIdx ?? 0
@@ -1466,7 +1444,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         leaderRoute = !!m.bound
         applyDoc(m.doc)
         set((st) => ({
-          // a left crew's route must not linger
+          // left crew's route must not linger
           route: m.doc.route ?? null,
           routeSig: m.doc.routeSig ?? '',
           crew: m.member ? { ...NO_CREW, role: 'member' } : NO_CREW,
@@ -1479,7 +1457,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         scheduleReroute(m.doc.stopOrder ?? [])
       }))
       track(window.supercargo.onCompactState((s) => set({ compactOpen: s.open })))
-      // overlay reflects opacity/scale changes made in the main window's settings
+      // overlay picks up main window settings
       track(window.supercargo.onSettings((s) => set((st) => ({ settings: st.crew.role === 'member' ? leaderShip(s, st.settings) : s }))))
 
       track(window.supercargo.onOcrStatus((s) =>
@@ -1488,7 +1466,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       track(window.supercargo.onOcrWait((w) => set({ ocrWait: w.active ? w : null })))
       track(window.supercargo.onOcrResult((r) => {
         if (get().crew.role === 'member') return
-        // capture came back, hold stays until the user acts
+        // hold stays until the user acts
         clearCaptureNet()
         const target =
           r.targetMissionId && get().contracts.some((c) => c.id === r.targetMissionId)
@@ -1541,7 +1519,6 @@ export const useStore = create<StoreState>((set, get, api) => {
     openCapture: (targetId) => set({ captureOpen: true, captureTargetId: targetId ?? null }),
     rescanContract: (id) => {
       if (!get().contracts.some((c) => c.id === id)) return
-      // like a fresh accept: open capture, fire the grab
       set({ captureOpen: true, captureTargetId: id, ocrResult: null, ocrStatus: 'recognizing' })
       window.supercargo.requestOcrCapture(id)
     },
@@ -1562,7 +1539,7 @@ export const useStore = create<StoreState>((set, get, api) => {
 
     updateSettings: async (patch) => {
       if (get().crew.role === 'member') {
-        // view prefs only; the hold stays the leader's
+        // view prefs only, hold stays the leader's
         if (patch.activeShip !== undefined || patch.installedModules !== undefined || patch.spaceDeliveryPiles !== undefined) return
         const own = await window.supercargo.setSettings(patch)
         if (preCrew) preCrew = { ...preCrew, settings: own }
@@ -1573,13 +1550,12 @@ export const useStore = create<StoreState>((set, get, api) => {
       const settings = await window.supercargo.setSettings(patch)
       set({ settings })
       if (patch.spaceDeliveryPiles !== undefined) pushCrew()
-      // ship/modules set the hold
       const shipChanged = patch.activeShip !== undefined && patch.activeShip !== prev.activeShip
       const modulesChanged =
         patch.installedModules !== undefined &&
         JSON.stringify(patch.installedModules) !== JSON.stringify(prev.installedModules)
       if (shipChanged || modulesChanged) {
-        // ship/module swap changes hold capacity; leaving loadingActive on re-froze the old route before reroute landed
+        // loadingActive left on re-froze the old route
         set({
           loadingSteps: null, loadingBoxes: null, loadingIdx: 0, loadingActive: false,
           loadedPins: {}, deferredObjectives: [], grabbedObjectives: [], visitPins: {}, autoBeforeMerge: false,
@@ -1675,7 +1651,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     addObjectivesToContract: (contractId, objectives, maxBoxSize) => {
       const contracts = get().contracts.map((c) => {
         if (c.id !== contractId) return c
-        // submitted set replaces existing objectives; carry delivery progress over for rows that survive
+        // keep delivery progress on surviving rows
         const sig = (commodity: string, destination: string, scu: number): string =>
           `${commodity.trim().toLowerCase()}|${destination.trim().toLowerCase()}|${scu}`
         const prior = new Map<string, DeliveryObjective[]>()
@@ -1700,13 +1676,13 @@ export const useStore = create<StoreState>((set, get, api) => {
                 }
               : shaped
           })
-        // reflect the side-panel pickup, not the title, when the read is unanimous
+        // unanimous side-panel pickup, never the title
         const objPickups = rebuilt.flatMap((o) => o.pickups ?? [])
         const commonPickup =
           objPickups.length && objPickups.every((p) => p.toLowerCase() === objPickups[0].toLowerCase())
             ? objPickups[0]
             : undefined
-        // box size confirmed now, release hold and freeze against re-emits
+        // freeze against re-emits
         const next = {
           ...c,
           pickup: commonPickup ?? c.pickup,
@@ -1751,7 +1727,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       scheduleReroute(get().stopOrder)
     },
 
-    // file it ourselves when the game's done-event never lands (manual contracts, missed log)
+    // when the game's done-event never lands
     fileCompleted: (id) => {
       const contract = get().contracts.find((c) => c.id === id)
       if (!contract) return
@@ -1761,7 +1737,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     },
 
     updateHistoryReward: (id, reward) => {
-      // editing the reward is an explicit override; drop the logged payout and re-derive from completion %
+      // manual reward overrides the logged payout
       const history = get().history.map((h) =>
         h.id === id
           ? { ...h, reward, actualPayout: undefined, payout: estimatePayout(reward, h.completionPct ?? 1, h.shareSplit) }
@@ -1801,7 +1777,7 @@ export const useStore = create<StoreState>((set, get, api) => {
 
     startNewRun: () => {
       const { runId, history, contracts } = get()
-      // don't lose payouts: file anything already turned in, drop the untouched rest
+      // file turned-in ones so payouts survive
       contracts
         .filter((c) => c.objectives.some((o) => o.turnedInScu !== undefined))
         .forEach((c) => archive(finalizeDelivery(c), 'completed'))
@@ -1848,7 +1824,6 @@ export const useStore = create<StoreState>((set, get, api) => {
     lockLayout: (boxes) => {
       const { contracts, layout } = get()
       if (layout?.locked || !activeContracts(contracts).length) return
-      // freeze the plan the grid shows
       set({ layout: { locked: true, boxes } })
       persist()
     },
@@ -1874,7 +1849,7 @@ export const useStore = create<StoreState>((set, get, api) => {
           )
         }
       })
-      // you turned in here, so that's where you are now
+      // turn-in spot is the new position
       const nk = get().route?.steps.find((s) => s.dropRefs.some((r) => amounts.has(r.objectiveId)))?.nodeKey
       if (nk && nk !== get().currentLocation) set({ currentLocation: nk })
       commit(updated)
@@ -1895,12 +1870,12 @@ export const useStore = create<StoreState>((set, get, api) => {
       })
       // un-ticking keeps the pins, boxes haven't moved
       if (picked) {
-        // you're where you loaded; drop the trip suffix ('manual' = no routed stop, position unknown)
+        // loaded here, 'manual' has no stop
         const nk = pickupKey.includes('#') ? pickupKey.slice(0, pickupKey.lastIndexOf('#')) : pickupKey
         if (nk && nk !== 'manual' && nk !== get().currentLocation) set({ currentLocation: nk })
       }
       commit(updated)
-      // cargo the plan thought aboard needs its pickup again
+      // plan thought it aboard, needs pickup again
       if (!picked && !get().route?.steps.some((s) => s.loadRefs.some((r) => r.objectiveId === objectiveId))) {
         scheduleReroute(get().stopOrder, true)
       }
@@ -1941,7 +1916,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       if (updated.some((c, i) => c !== get().contracts[i])) commit(updated)
     },
 
-    // abandon-while-partied logs nothing, so this needs a hand switch
+    // abandon while partied logs nothing
     setSharerLeft: (id, v) => {
       const updated = get().contracts.map((c) =>
         c.id === id && c.sharedWithMe ? { ...c, sharerLeft: v || undefined } : c
@@ -1950,7 +1925,7 @@ export const useStore = create<StoreState>((set, get, api) => {
     },
 
     resetRoute: () => {
-      // back to just-accepted: no walk, no progress marks, auto order from the start point
+      // back to just-accepted
       const updated = get().contracts.map((c) =>
         c.objectives.some((o) => o.pickedUpAt?.length || o.turnedInScu !== undefined)
           ? {
@@ -2010,7 +1985,7 @@ export const useStore = create<StoreState>((set, get, api) => {
           if (mbs !== c.maxBoxSize) next.originalMaxBoxSize = c.originalMaxBoxSize ?? c.maxBoxSize
           next.maxBoxSize = mbs
           next.boxSizeConfirmed = true
-          // a hand-set size beats any per-commodity override
+          // hand-set size beats per-commodity overrides
           next.commodityBoxSizes = undefined
           next.objectives = next.objectives.map((o) => ({ ...o, boxes: calculateBoxes(o.scuAmount, mbs) }))
         }
@@ -2089,7 +2064,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         }
       })
       commit(contracts)
-      // old pins point at the pre-edit box positions; drop them so this cargo re-seats fresh
+      // old pins point at pre-edit positions
       const pins = get().loadedPins
       const kept = Object.fromEntries(Object.entries(pins).filter(([k]) => !k.startsWith(objectiveId + '#')))
       if (Object.keys(kept).length !== Object.keys(pins).length) set({ loadedPins: kept })
@@ -2246,7 +2221,6 @@ export const useStore = create<StoreState>((set, get, api) => {
       const has = cur.includes(key)
       if (loose === has) return
       const looseBoxes = loose ? [...cur, key] : cur.filter((k) => k !== key)
-      // pulling a box back off the pane drops its parked spot + its step stamp
       let looseSpots = get().looseSpots
       let looseAt = get().looseAt
       if (loose) {
@@ -2299,7 +2273,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       if (grabbed === has) return
       set({ grabbedObjectives: grabbed ? [...cur, objectiveId] : cur.filter((id) => id !== objectiveId) })
       persist()
-      // the manifest drops or restores the return trip too
+      // return trip drops or restores too
       scheduleReroute(get().stopOrder)
     },
 
@@ -2335,7 +2309,6 @@ export const useStore = create<StoreState>((set, get, api) => {
       const shareById = new Map(shares.map((s) => [s.missionId, s]))
       const arrEq = (a: string[] | undefined, b: string[] | undefined): boolean =>
         (a?.length ?? 0) === (b?.length ?? 0) && (a ?? []).every((x) => b?.includes(x))
-      // backfill missed objectives + rebuild sharing on held contracts
       let objsChanged = 0
       let touched = false
       const contracts = get().contracts.map((c) => {
@@ -2361,7 +2334,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         const sh = shareById.get(c.id)
         if (sh) {
           const sw = sh.sharedWith.length ? sh.sharedWith : undefined
-          // additive only: accepted shares don't re-push after a relog, so the log's silence proves nothing
+          // additive; relogs don't re-push accepted shares
           const swm = (sh.sharedWithMe || next.sharedWithMe) || undefined
           const sl = ((sh.ownerLeft && swm) || next.sharerLeft) || undefined
           if (!arrEq(next.sharedWith, sw) || !!next.sharedWithMe !== !!swm || !!next.sharerLeft !== !!sl) {
@@ -2373,7 +2346,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       })
       if (touched) commit(contracts)
       if (objsChanged > 0) scheduleReroute()
-      // log can't give box size + re-emits accepts without objectives; user reviews each one before it lands
+      // log lacks box sizes, user reviews each
       const { dismissedMissions } = get()
       const have = new Set(get().contracts.map((c) => c.id))
       const queued = scanned.filter(
@@ -2400,8 +2373,7 @@ export const useStore = create<StoreState>((set, get, api) => {
       const item = get().scanQueue.find((s) => s.accepted.missionId === missionId)
       dropScanItem(missionId)
       if (!item) return
-      // hold it hidden until capture resolves, same as a live accept. leave scanReviewOpen alone:
-      // the capture modal masks the review while it's up, and it returns for the rest of the queue after
+      // review stays open under the capture modal
       commitScanContract(item, { pendingOcr: true })
       set({ captureOpen: true, captureTargetId: missionId, ocrResult: null, ocrStatus: 'idle' })
     },
@@ -2445,7 +2417,7 @@ export const useStore = create<StoreState>((set, get, api) => {
         const info = await window.supercargo.ocrEngineInfo()
         set({ ocrEngine: info })
       } catch {
-        /* engine info is best-effort */
+        /* best-effort */
       }
     }
   }, get)

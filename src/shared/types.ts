@@ -2,7 +2,7 @@ import type { Ship } from './ships'
 import type { PackBox } from './packer'
 import type { RoutePlan } from './route'
 
-/** rect as fractions (0..1) of the display */
+/** fractions of the display */
 export interface CropRect {
   x: number
   y: number
@@ -41,19 +41,18 @@ export interface DeliveryObjective {
   pickupScu?: (number | null)[]
   destinationFull?: string
   boxes: BoxAllocation[]
-  /** pre-edit breakdown, stamped on first hand edit; absent = never corrected */
+  /** set on first hand edit */
   originalBoxes?: BoxAllocation[]
   delivered: boolean
   /** undefined = full turn-in */
   deliveredScu?: number
-  /** soft turn-in from loading mode, editable until game log confirms; undefined = not yet turned in */
+  /** soft until the log confirms */
   turnedInScu?: number
-  /** route node keys where this cargo has been collected, for the manifest pickup checklist */
   pickedUpAt?: string[]
 }
 
 export interface HaulingContract {
-  /** mission guid, or generated for manual entries */
+  /** mission guid; generated for manual */
   id: string
   title: string
   rank: string
@@ -61,41 +60,38 @@ export interface HaulingContract {
   pickup: string
   reward: number
   maxBoxSize: number
-  /** false = 16 SCU fallback; gates OCR auto-capture */
+  /** false = 16 scu fallback */
   boxSizeConfirmed?: boolean
   acceptedAt: string // ISO
   status: ContractStatus
   objectives: DeliveryObjective[]
   dataSource: DataSource
-  /** short ui ref, e.g. "C01" */
   ref: string
   blueprint?: boolean
   blueprints?: string[]
   reputation?: number
-  /** held + hidden until first OCR capture resolves; never persisted true */
+  /** hides the contract; never saved true */
   pendingOcr?: boolean
-  /** someone shared this contract with you (you're not the owner) */
   sharedWithMe?: boolean
-  /** player ids who joined a contract you own and shared out; kept for the count */
+  /** player ids, not names */
   sharedWith?: string[]
-  /** curated once (OCR review/manual); game re-logs objectives so we stop appending after, avoids phantom dupes */
+  /** game re-logs objectives; stops phantom dupes */
   objectivesSettled?: boolean
-  /** the player who shared this contract left it; mission survives and the reward stops splitting */
+  /** mission survives, reward stops splitting */
   sharerLeft?: boolean
-  /** log generator name, e.g. "Covalex_Hauling" */
   generator?: string
-  /** hand-set display name; wins over the generator-derived party */
+  /** hand-set, beats the generator name */
   contractor?: string
-  /** mission template, e.g. "HaulCargo_SingleToMulti3_..." */
+  /** template like "HaulCargo_SingleToMulti3_..." */
   contractName?: string
-  /** per-commodity max box size (lowercased name), from contract overrides */
+  /** lowercased keys, from contract overrides */
   commodityBoxSizes?: Record<string, number>
-  /** pre-edit max box, stamped on first hand edit */
+  /** set on first hand edit */
   originalMaxBoxSize?: number
   gameVersion?: string
-  /** other players' breakdowns for this contract type, "commodity|scu" to "32:5,16:1" */
+  /** "commodity|scu" to "32:5,16:1" */
   crowdBoxes?: Record<string, string>
-  /** dropoff marker coords from the log, for recovering a destination the game left unresolved */
+  /** for destinations the game leaves unresolved */
   markerDropoffs?: MarkerPoint[]
   /** in slot order */
   markerPickups?: MarkerPoint[]
@@ -117,10 +113,10 @@ export interface GamePlace {
   name: string
 }
 
-/** live from the game; stays on this PC, never persisted, mirrored or uploaded */
+/** never persisted or uploaded */
 export interface GameState {
   feed: 'off' | 'waiting' | 'live' | 'badPassphrase'
-  /** outermost first, ends at the deepest place known */
+  /** outermost first */
   location?: { path: GamePlace[]; source: 'feed' | 'log' }
   ship?: { cls: string; name?: string; source: 'feed' | 'log' }
   seated?: boolean
@@ -129,7 +125,6 @@ export interface GameState {
   shard?: { id: string; name?: string }
 }
 
-/** saved orbit camera for the 3D cargo grid */
 export interface GridView {
   pos: [number, number, number]
   target: [number, number, number]
@@ -144,7 +139,6 @@ export interface OcrEditTally {
   boxSize?: number
 }
 
-/** a note from data/messages.json, already matched to this install */
 export interface AppMessage {
   id: string
   title: string
@@ -158,18 +152,16 @@ export interface AppSettings {
   gameChannel: GameChannel
 
   activeShip: string
-  /** absent = all modules fitted */
   installedModules: Record<string, string[]>
-  /** leave a cell of space between different stops' cargo when it fits */
+  /** one-cell gap between stops */
   spaceDeliveryPiles: boolean
 
   ocrCaptureDelay: number
-  /** onnxruntime arena off: ~3 GB less held, slower reads */
+  /** arena off, ~3 GB less, slower */
   ocrLowMemory: boolean
-  /** message ids already opened */
   readMessages: string[]
   ocrAutoCapture: boolean
-  /** 'window' = grab just the Star Citizen window; 'display' = whole screen (hides our windows for the shot) */
+  /** display mode hides app windows first */
   ocrCaptureTarget: 'window' | 'display'
   ocrEngine: string
   /** '' = primary */
@@ -181,25 +173,23 @@ export interface AppSettings {
   /** '' = auto-locate next to game log */
   contractsDataPath: string
 
-  /** keep + upload each confirmed capture to train the shared OCR model */
   contributeTrainingData: boolean
   telemetryClientId: string
   /** just a label, not an account */
   crewName: string
-  /** from the game's options; empty = feed off */
+  /** from game options; empty = off */
   gameFeedPassphrase: string
-  /** follow the ship flown in game; a hand pick turns it off */
+  /** a hand pick turns it off */
   shipAutoDetect: boolean
 
-  /** anonymous usage snapshot on launch; on by default */
   shareUsageStats: boolean
-  /** OCR read accuracy, tallied at review: fields OCR attempted vs fields the user had to correct */
+  /** tallied at ocr review */
   ocrFieldsTotal?: number
   ocrFieldsEdited?: number
   ocrEdits?: OcrEditTally
-  /** "WxH" of the last OCR capture, i.e. the resolution the game runs at */
+  /** "WxH" of the last capture */
   ocrGameRes?: string
-  /** last usage ping, ISO; throttles pings to ~once a day */
+  /** ISO, throttles to ~once a day */
   lastUsagePingAt?: string
 
   alwaysOnTop: boolean
@@ -207,16 +197,13 @@ export interface AppSettings {
   /** 1 = 100% */
   uiZoom: number
 
-  /** 0.4..1; higher blocks the game's re-tracked mission text */
+  /** 0.4..1; high hides game mission text */
   overlayOpacity: number
-  /** overlay size multiplier, 1 = default */
   overlayScale: number
-  /** which screen corner the overlay pins to */
   overlayCorner: 'tl' | 'tr' | 'bl' | 'br'
-  /** overlay ignores the mouse so clicks fall through to the game */
   overlayClickThrough: boolean
 
-  /** orbit camera per ship, survives leaving the page and restarts */
+  /** keyed by ship */
   gridView?: Record<string, GridView>
 
   autoCheckUpdates: boolean
@@ -224,7 +211,7 @@ export interface AppSettings {
   onboarded: boolean
 }
 
-/** superset of PackBox; delivered boxes stay packed so cells don't shift */
+/** delivered stay so cells don't shift */
 export interface FrozenBox {
   id: string
   size: number
@@ -236,9 +223,9 @@ export interface FrozenBox {
   objectiveId: string
   destination: string
   delivered: boolean
-  /** ordinal within its objective, for stable manual-placement keys */
+  /** for stable placement keys */
   slot?: number
-  // packed position, stamped when frozen; absent = didn't fit
+  // absent = didn't fit
   gridId?: string
   x?: number
   y?: number
@@ -249,13 +236,12 @@ export interface FrozenBox {
   rotated?: boolean
 }
 
-/** unlocked = re-flows with route; locked = positions frozen */
 export interface CargoLayout {
   locked: boolean
   boxes: FrozenBox[]
 }
 
-/** hand-placed box, keyed by objectiveId#slot so it survives manifest edits; coords are bay-local cells */
+/** bay-local cell coords */
 export interface ManualPlacement {
   gridId: string
   x: number
@@ -264,16 +250,16 @@ export interface ManualPlacement {
   rotated: boolean
 }
 
-/** box physically aboard, locked where it sat when its pickup was ticked; re-plans pack around these */
+/** re-plans pack around these */
 export interface LoadedPin extends ManualPlacement {
   pickupKey: string
-  /** world extents at pin time; older pins rebuild them from box dims */
+  /** world extents; missing on old pins */
   w?: number
   l?: number
   h?: number
 }
 
-/** Stor-All crate parked in the hold as personal storage; planner treats its cells as gone */
+/** personal storage, planner skips its cells */
 export interface StorAllCrate {
   id: string
   size: number
@@ -290,14 +276,11 @@ export interface RouteLoadLine {
   ref: string
   tell: string | null
   commodity: string
-  /** scu moved this step */
+  /** this step only */
   scu: number
-  /** full objective scu */
   totalScu: number
   breakdown: string
-  /** box sizes loaded this step */
   loadBoxes: number[]
-  /** breakdown of the whole objective */
   totalBreakdown: string
   destination: string
   multiPickup: boolean
@@ -306,7 +289,7 @@ export interface RouteLoadLine {
   counted: boolean
   objectiveId: string
   contractId: string
-  /** 1-based trip for this objective */
+  /** 1-based */
   tripPos: number
   tripTotal: number
 }
@@ -317,7 +300,7 @@ export interface LoadingStep {
   code: string
   region: string
   trip: number
-  /** the synthetic step 0: empty ship at the depot, set up before heading out */
+  /** synthetic step 0, empty ship */
   start?: boolean
   kind: 'load' | 'drop'
   /** load destination, else the stop */
@@ -335,53 +318,50 @@ export interface ManifestDoc {
   contracts: HaulingContract[]
   /** destination names, in delivery order */
   order: string[]
-  /** visit sequence (node keys) the user set by reordering stops */
+  /** node keys, set by hand reorder */
   stopOrder?: string[]
-  /** present once the load is locked */
   layout?: CargoLayout
-  /** empty = let the solver pick the start */
+  /** empty = solver picks */
   startLocation?: string
-  /** where the game had you before the run moved; start fallback, never shown */
+  /** start fallback, never shown */
   gameStart?: string
-  /** where the last pickup/turn-in happened; the router plans from here */
+  /** last pickup or turn-in spot */
   currentLocation?: string
-  /** false = the user hand-ordered the stops; preserve it across a restart */
+  /** false = hand-ordered stops */
   isRouteAuto?: boolean
-  /** boxes aboard mid-walk, locked at the spot they were loaded, keyed by objectiveId#slot */
+  /** keyed by objectiveId#slot */
   loadedPins?: Record<string, LoadedPin>
-  /** resume the loading walkthrough where you left off after a restart */
   loadingActive?: boolean
   loadingIdx?: number
-  /** boxes the user chose to overload off-grid, keyed by objectiveId#slot */
+  /** off-grid boxes, objectiveId#slot */
   loose?: string[]
-  /** where each off-grid box sits in the virtual pane, keyed by objectiveId#slot */
   looseSpots?: Record<string, ManualPlacement>
-  /** pickupKey each box went loose at, so a rewind past that step un-stashes it; keyed by objectiveId#slot */
+  /** rewind past it un-stashes the box */
   looseAt?: Record<string, string>
-  /** missionIds the user dismissed; scan-session won't re-import them from the log */
+  /** missionIds scans won't re-import */
   dismissed?: string[]
-  /** objectiveIds the user pushed to a later trip */
+  /** pushed to a later trip */
   deferred?: string[]
-  /** objectiveIds grabbed early at a node's first visit */
+  /** loaded early at first visit */
   grabbed?: string[]
-  /** merged pickups, objectiveId@nodeKey to visit index */
+  /** objectiveId@nodeKey to visit index */
   pins?: Record<string, number>
-  /** the route was auto before the first merge */
+  /** route was auto before first merge */
   pinsAuto?: boolean
-  /** parked Stor-All crates, keyed by ship */
+  /** keyed by ship */
   storAlls?: Record<string, StorAllCrate[]>
-  /** frozen loading walk, so restart resumes the exact plan (route would've dropped pickups for cargo now aboard) */
+  /** re-route drops pickups for aboard cargo */
   loadingSteps?: LoadingStep[] | null
   loadingBoxes?: PackBox[] | null
-  /** the solved route, so a restart shows it unchanged */
+  /** restart shows it unchanged */
   route?: RoutePlan
-  /** inputs the saved route answered; a match skips the solve */
+  /** a match skips the solve */
   routeSig?: string
 }
 
 export type HistoryStatus = 'completed' | 'abandoned' | 'failed'
 
-/** finished contract's inputs reset to pre-delivery state, so re-running the planner reproduces the route for debugging */
+/** pre-delivery inputs, replays the route */
 export interface RunReplay {
   ship: string
   installedModules?: string[]
@@ -398,26 +378,24 @@ export interface HistoryEntry {
   rank: string
   haulType: string
   pickup: string
-  /** editable in History */
   reward: number
   totalScu: number
   totalBoxes: number
   destinations: string[]
   objectiveCount: number
   status: HistoryStatus
-  /** fraction turned in, 0..1 */
+  /** 0..1, not percent */
   completionPct: number
-  /** your cut scaled by completionPct; earnings sum this */
   payout: number
-  /** heads splitting the reward if shared; re-derives payout on a reward edit */
+  /** redoes payout on a reward edit */
   shareSplit?: number
-  /** actual aUEC from the game log when we saw it; wins over the estimate for earnings */
+  /** from the log, beats the estimate */
   actualPayout?: number
   acceptedAt: string
   endedAt: string
   runId: string
   dataSource: DataSource
-  /** captured inputs to replay this run when debugging; absent on older entries */
+  /** absent on older entries */
   replay?: RunReplay
 }
 
@@ -436,28 +414,26 @@ export interface ContractAcceptedEvent {
   blueprints?: string[]
   reputation?: number
   maxBoxSize?: number
-  /** per-commodity max box size (lowercased name), from contract overrides */
+  /** lowercased keys, from contract overrides */
   commodityBoxSizes?: Record<string, number>
   markerDropoffs?: MarkerPoint[]
   markerPickups?: MarkerPoint[]
-  /** major.minor from the log header, e.g. "5.0" */
+  /** "5.0", from the log header */
   gameVersion?: string
 }
 
-/** community-sourced fix for a contract whose real box sizes differ from the defaults */
+/** community box size fixes */
 export interface ContractOverride {
-  /** mission template, exact case-insensitive match */
+  /** exact, case-insensitive */
   contractName?: string
-  /** mission template substring, case-insensitive; tags a whole family (e.g. "ToSingle") */
+  /** substring, tags a family like "ToSingle" */
   contractNameIncludes?: string
   /** fallback match on normalized title */
   title?: string
   maxBoxSize?: number
-  /** commodity name -> max box size */
   commodities?: Record<string, number>
 }
 
-/** hand-fixed lines of a finished contract, "32:5,16:1" breakdowns */
 export interface CrowdVote {
   game: string
   contract: string
@@ -481,17 +457,17 @@ export interface ContractEndedEvent {
 
 export interface ContractPaidEvent {
   missionId: string
-  /** actual aUEC the game awarded, already net of fees and any share split */
+  /** net of fees and share split */
   amount: number
 }
 
 export interface ShareEvent {
   missionId: string
-  /** shared = it was shared TO you; joined/left = someone came/went on yours */
+  /** shared = inbound */
   kind: 'shared' | 'joined' | 'left'
-  /** owner id (shared) or the other player's id (joined/left); log gives no name */
+  /** id only, log gives no name */
   actorId: string
-  /** left only: actor is the local player; undefined when the local geid wasn't seen */
+  /** left only; undefined if geid unseen */
   isLocal?: boolean
 }
 
@@ -517,22 +493,20 @@ export interface ShipRoster {
 }
 
 export interface Location {
-  name: string // e.g. "HUR-L1 Green Glade Station"
-  code: string // e.g. "HUR-L1"
+  name: string // "HUR-L1 Green Glade Station"
+  code: string
   maxContainerSize: number // trading container, not hauling
   uexId: number
   /** UEX has_loading_dock; undefined = unknown */
   hasElevator?: boolean
-  /** starmap meters, origin = star; undefined = no match */
+  /** starmap meters, star at origin */
   x?: number
   y?: number
   z?: number
   system?: string
-  /** lets us match pickups named by operator + body */
+  /** game names some pickups by operator */
   operator?: string
-  /** parent moon/planet, e.g. "Cellin" */
   body?: string
-  /** other names the game uses, e.g. "Nyx - Pyro Jump Point" */
   aliases?: string[]
 }
 
@@ -542,11 +516,11 @@ export interface LocationRoster {
 }
 
 export interface Commodity {
-  name: string // e.g. "Hydrogen Fuel"
-  code: string // e.g. "HYDF"
-  kind: string // e.g. "Gas", "Metal"
+  name: string
+  code: string
+  kind: string // "Gas", "Metal"
   uexId: number
-  /** vanilla vs StarStrings wording, e.g. "Raw Ice" */
+  /** StarStrings wording too */
   aliases?: string[]
 }
 
@@ -555,45 +529,41 @@ export interface CommodityRoster {
   syncedAt: string
 }
 
-/** WALL = solid side, EXIT = cargo leaves here, AISLE = walkway you can pull into. */
 export type BayFaceKind = 'wall' | 'exit' | 'aisle' | 'floor'
-/** the six bay faces, by signed axis (y+ = roof side, y- = floor). */
 export type BayDir = 'x+' | 'x-' | 'y+' | 'y-' | 'z+' | 'z-'
 
 export interface BayMarkup {
   id: string
   faces?: Partial<Record<BayDir, BayFaceKind>>
-  /** only read for ships the build doesn't know */
+  /** only read for unknown ships */
   name?: string
   /** SCU; absent = no cap */
   maxSize?: number
   /** false = shown, never auto-filled */
   autoLoad?: boolean
-  /** which combined hold this bay belongs to, bays sharing a group pack as one room; absent = use generated */
+  /** absent = use generated */
   group?: number
-  /** position/size override correcting the generated layout; absent = use generated. */
+  /** overrides the generated layout */
   x?: number
   y?: number
   z?: number
   w?: number
   l?: number
   h?: number
-  /** visual-only euler spin (degrees) about the bay center, for off-axis layouts like Hull B's diamond; packer ignores it */
+  /** degrees, visual only; packer ignores it */
   rot?: [number, number, number]
-  /** bay exists but the app must never show or fill it (Ironclad secure vaults); markup tool still shows it */
+  /** Ironclad vaults; markup tool shows them */
   hidden?: boolean
-  /** bay only exists with this roster module fitted */
+  /** only exists with this module fitted */
   moduleId?: string
 }
 
-/** authored markup for one ship: orientation + per-bay faces and layout fixes. */
 export interface ShipMarkup {
   ship: string
-  /** which signed axis points to the bow / to starboard (up is y+). */
   frame?: { fore: BayDir; starboard: BayDir }
-  /** off-grid stash pad beside the ship; absent = built-in size, on:false = no pad; x/y/z override auto-park spot */
+  /** absent = default pad, on:false = none */
   offGrid?: { on: boolean; w?: number; l?: number; h?: number; x?: number; y?: number; z?: number }
-  /** bays are positioned around world 0, render at authored coords instead of auto-centering */
+  /** skip auto-centering, bays sit around 0 */
   anchored?: boolean
   bays: BayMarkup[]
 }
@@ -608,12 +578,11 @@ export interface ScannedContract {
   objectives: ObjectiveEvent[]
 }
 
-/** sharing state for one mission, rebuilt from a whole-log scan */
 export interface ScanShare {
   missionId: string
   sharedWithMe: boolean
   sharedWith: string[]
-  /** the sharer dropped off this mission; your cut is no longer split */
+  /** cut stops splitting */
   ownerLeft?: boolean
 }
 
@@ -631,13 +600,11 @@ export interface DisplayInfo {
 }
 
 export interface MatchResult {
-  /** raw OCR token */
   input: string
   /** null if nothing close enough */
   match: string | null
   /** 0..1, 1 = exact */
   score: number
-  /** alternatives for the correction dropdown */
   suggestions: string[]
 }
 
@@ -669,11 +636,11 @@ export interface OcrResult {
   maxBoxSize?: number
   reward?: number
   objectives: OcrObjective[]
-  /** pass to ocrSaveSample to keep the crop */
+  /** ocrSaveSample takes it */
   sampleId?: string
-  /** "WxH" of the full frame before cropping */
+  /** "WxH", before cropping */
   captureRes?: string
-  /** merge target so auto-fired passes don't dupe */
+  /** so auto passes don't dupe */
   targetMissionId?: string
 }
 
@@ -692,7 +659,7 @@ export interface OcrEngineInfo {
   label: string
   /** false = runtime failed to load */
   available: boolean
-  /** false = may fetch assets on first run */
+  /** false = may fetch on first run */
   assetsReady: boolean
   detail?: string
 }
@@ -708,7 +675,7 @@ export interface DataSyncResult {
   reached: boolean
   changed: boolean
   updated: string[]
-  /** lists that should have updated but didn't verify or download */
+  /** didn't verify or download */
   failed: string[]
 }
 
@@ -729,7 +696,7 @@ export interface CrewMirror {
   bound?: boolean
 }
 
-/** the leader's grid; boxes sent once, placements as [box, grid, x, y, z, w, l, h, rotated] */
+/** placements: [box, grid, x, y, z, w, l, h, rotated] */
 export interface CrewPlan {
   steps: LoadingStep[]
   plan: FrozenBox[]

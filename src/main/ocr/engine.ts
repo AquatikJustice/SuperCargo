@@ -1,12 +1,10 @@
-// swappable engine, custom model later
-
 import type { OcrWord } from '@shared/types'
 
 export interface OcrRecognition {
   text: string
   /** 0..100 */
   confidence: number
-  /** word boxes for column reconstruction, when the engine has them */
+  /** for column reconstruction */
   words?: OcrWord[]
 }
 

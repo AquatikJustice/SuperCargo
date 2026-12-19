@@ -6,7 +6,6 @@ type DivProps = React.HTMLAttributes<HTMLDivElement> & {
   hoverStyle?: React.CSSProperties
 }
 
-// hoverStyle wins while hovered
 export function HoverDiv({ hoverStyle, style, ...rest }: DivProps): React.ReactElement {
   const [hover, setHover] = useState(false)
   return (
@@ -29,7 +28,6 @@ type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   hoverStyle?: React.CSSProperties
 }
 
-// hoverStyle wins while hovered
 export function Btn({ hoverStyle, style, ...rest }: BtnProps): React.ReactElement {
   const [hover, setHover] = useState(false)
   return (

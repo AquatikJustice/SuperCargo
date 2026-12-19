@@ -1,5 +1,3 @@
-// ocr training-sample storage, opt-in only
-
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'

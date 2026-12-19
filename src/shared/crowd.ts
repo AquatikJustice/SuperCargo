@@ -1,13 +1,12 @@
-// other players' box breakdowns: when to use them, and what counts as a vote
 import { boxCode, boxScu, parseBoxCode } from './box'
 import type { CrowdVote, DeliveryObjective, HaulingContract } from './types'
 
 const key = (o: DeliveryObjective): string => `${o.commodity.trim().toLowerCase()}|${o.scuAmount}`
 
-// untouched lines only, and never once the cargo is moving
+// never once cargo is moving
 export function fillCrowd(c: HaulingContract, pinned: Set<string>): HaulingContract {
   const answers = c.crowdBoxes
-  // a hand-set max beats the crowd, same as overrides
+  // a hand-set max beats the crowd
   if (!answers || c.originalMaxBoxSize != null) return c
   let changed = false
   const objectives = c.objectives.map((o) => {
@@ -23,7 +22,7 @@ export function fillCrowd(c: HaulingContract, pinned: Set<string>): HaulingContr
   return changed ? { ...c, objectives } : c
 }
 
-// a vote is a hand fix that kept the contract's scu
+// vote = hand fix, same scu
 export function voteLines(c: HaulingContract): CrowdVote['lines'] {
   return c.objectives
     .filter((o) => o.originalBoxes && boxScu(o.originalBoxes) === o.scuAmount && boxCode(o.boxes) !== boxCode(o.originalBoxes))
