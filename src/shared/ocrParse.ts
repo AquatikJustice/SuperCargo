@@ -21,6 +21,9 @@ const FRAC = '[\\/71|lI]'
 const RE_DELIVER_TO = new RegExp(`deliver\\s+\\d+?\\s*${FRAC}\\s*(\\d+)\\s*scu\\s+of\\s+(.+?)\\s+to\\s+([^.\\n]+)`, 'gi')
 // glare eats the count, scu 0 = review
 const RE_DELIVER_NOAMT = /deliver\b[^a-z0-9\n]*scu\s+of\s+(.+?)\s+to\s+([^.\n]+)/gi
+// 5.0 wording, item first
+const RE_DELIVER_ITEM = new RegExp(`deliver\\s+([a-z](?:(?!\\bscu\\b)[^:\\n])*?)\\s+to\\s+([^:\\n]+?):\\s*\\d+?\\s*${FRAC}\\s*(\\d+)\\s*scu`, 'gi')
+const RE_DELIVER_ITEM_NOAMT = /deliver\s+([a-z](?:(?!\bscu\b)[^:\n])*?)\s+to\s+([^:\n]+?):[^a-z\n]*scu/gi
 const RE_DELIVERED_TO = /(\d+)\s*scu\s+of\s+(.+?)\s+delivered\s+to\s+([^.\n]+)/gi
 const RE_GENERIC = /(\d+)\s*scu\s+of\s+(.+?)\s+to\s+([^.\n]+)/gi
 // commodity is the line above
@@ -292,12 +295,15 @@ export function parseOcrText(rawText: string): ParsedOcr {
     while ((m = re.exec(inlineText)) !== null) add(m[comIdx], parseInt(m[amtIdx], 10), m[dstIdx])
   }
   collect(RE_DELIVER_TO, 1, 2, 3)
+  collect(RE_DELIVER_ITEM, 3, 1, 2)
   collect(RE_DELIVERED_TO, 1, 2, 3)
   collect(RE_GENERIC, 1, 2, 3)
   // last so real counts win dedupe
-  RE_DELIVER_NOAMT.lastIndex = 0
-  let nm: RegExpExecArray | null
-  while ((nm = RE_DELIVER_NOAMT.exec(inlineText)) !== null) add(nm[1], 0, nm[2], true)
+  for (const re of [RE_DELIVER_NOAMT, RE_DELIVER_ITEM_NOAMT]) {
+    re.lastIndex = 0
+    let nm: RegExpExecArray | null
+    while ((nm = re.exec(inlineText)) !== null) add(nm[1], 0, nm[2], true)
+  }
 
   const pickupsByCommodity = new Map<string, string[]>()
   RE_COLLECT.lastIndex = 0
