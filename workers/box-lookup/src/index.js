@@ -1,10 +1,12 @@
-// box-size lookups for the app, cached at the edge so repeat asks never reach Supabase
+// box-size lookups for the app, cached in KV so repeat asks never reach Supabase
 
 const GAME = /^\d{1,2}\.\d{1,3}$/
 const CONTRACT = /^[A-Za-z0-9_ ]{1,160}$/
-const FRESH_S = 600
+// free KV takes 1,000 writes a day; six hours per type stays under it
+const FRESH_S = 6 * 60 * 60
 
 const reply = (status, body) => new Response(body, { status, headers: { 'Content-Type': 'text/plain' } })
+const answers = (body) => new Response(body, { headers: { 'Content-Type': 'application/json' } })
 
 export default {
   async fetch(request, env, ctx) {
@@ -14,11 +16,9 @@ export default {
     const contract = url.searchParams.get('contract') ?? ''
     if (!GAME.test(game) || !CONTRACT.test(contract)) return reply(400, 'Bad lookup')
 
-    // rebuilt so stray query params can't split the cache
-    const key = new Request(`${url.origin}/box?game=${encodeURIComponent(game)}&contract=${encodeURIComponent(contract)}`)
-    const cache = caches.default
-    const hit = await cache.match(key)
-    if (hit) return hit
+    const key = `${game}|${contract}`
+    const hit = await env.ANSWERS.get(key)
+    if (hit !== null) return answers(hit)
 
     const { success } = await env.LIMITER.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })
     if (!success) return reply(429, 'Slow down')
@@ -29,10 +29,9 @@ export default {
       body: JSON.stringify({ game, contract })
     })
     if (!res.ok) return reply(502, 'Lookup failed')
-    const out = new Response(await res.text(), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${FRESH_S}` }
-    })
-    ctx.waitUntil(cache.put(key, out.clone()))
-    return out
+    const body = await res.text()
+    // past the daily write cap the answer still goes out, just uncached
+    ctx.waitUntil(env.ANSWERS.put(key, body, { expirationTtl: FRESH_S }).catch(() => {}))
+    return answers(body)
   }
 }

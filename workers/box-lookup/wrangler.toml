@@ -9,6 +9,10 @@ SUPABASE_URL = "https://rjljbmbuegqerhxyaypq.supabase.co"
 # the publishable key, already in every app build
 SUPABASE_KEY = "sb_publishable_wb_4KDrnvRc39ZaUfsUFxw_3Cvy1cxC"
 
+# no id here: wrangler creates the namespace on first deploy
+[[kv_namespaces]]
+binding = "ANSWERS"
+
 # only cache misses count, per caller per Cloudflare location
 [[ratelimits]]
 name = "LIMITER"
