@@ -75,6 +75,8 @@ function keepAuthored(file, fresh) {
       fresh.push(old)
       console.log(`  kept hand-added commodity: ${old.name}`)
     }
+    // nyx1 container rows, UEX doesn't know them
+    if (!hit && file === 'locations' && old.body === 'Nyx I') fresh.push(old)
   }
   return file === 'commodities' ? fresh.sort((a, b) => a.name.localeCompare(b.name)) : fresh
 }
