@@ -1,6 +1,6 @@
 {
   "source": "SuperCargo Grid Markup",
-  "syncedAt": "2026-11-21T17:07:11.150Z",
+  "syncedAt": "2026-12-19T01:27:51.157Z",
   "gridFaces": [
     {
       "ship": "Drake Ironclad",
@@ -3068,7 +3068,10 @@
             "y+": "wall",
             "x+": "wall",
             "z-": "wall"
-          }
+          },
+          "w": 2,
+          "l": 2,
+          "h": 1
         }
       ],
       "offGrid": {
@@ -4303,7 +4306,7 @@
           "z": -10,
           "w": 6,
           "l": 12,
-          "h": 2,
+          "h": 3,
           "maxSize": 32,
           "moduleId": "rsi-galaxy-cargo",
           "faces": {

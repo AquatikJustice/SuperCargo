@@ -296,7 +296,7 @@
     },
     {
       "name": "Argo MPUV Cargo",
-      "scu": 2,
+      "scu": 4,
       "uexId": 125,
       "containerSizes": [
         1,
@@ -1339,7 +1339,7 @@
     },
     {
       "name": "RSI Galaxy",
-      "scu": 720,
+      "scu": 792,
       "uexId": 0,
       "containerSizes": [
         1,
