@@ -93,8 +93,8 @@ Click any shot to view it full size.
   </tr>
   <tr>
     <td width="50%">
-      <a href="assets/screens/cargo-grid.png"><img src="assets/screens/cargo-grid.png" alt="3D cargo grid color-coded by destination" width="100%"></a>
-      <br><sub><b>3D cargo grid:</b> color-coded by destination</sub>
+      <a href="assets/screens/cargo-grid.png"><img src="assets/screens/cargo-grid.png" alt="3D cargo grid during the loading walk" width="100%"></a>
+      <br><sub><b>3D cargo grid:</b> walks you through the load, stop by stop</sub>
     </td>
     <td width="50%">
       <a href="assets/screens/ocr-capture.png"><img src="assets/screens/ocr-capture.png" alt="OCR capture of a contract screen" width="100%"></a>
