@@ -22,7 +22,7 @@ const COMMODITIES_FILE = 'uex-commodities.json'
 const GRIDFACES_FILE = 'uex-grid-faces.json'
 const OVERRIDES_FILE = 'uex-contract-overrides.json'
 // workers/box-lookup; empty asks Supabase directly
-const CROWD_LOOKUP_URL = ''
+const CROWD_LOOKUP_URL = 'https://supercargo-box-lookup.box-lookup.workers.dev'
 
 function cachePath(file: string): string {
   return path.join(app.getPath('userData'), file)
